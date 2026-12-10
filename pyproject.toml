@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=64", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "los-dgppo"
+version = "0.1.0"
+description = "Line-of-Sight Connectivity-Preserving Multi-Robot Safe Optimal Control via Discrete Graph Control Barrier Functions"
+readme = "README.md"
+requires-python = ">=3.10"
+license = {text = "MIT"}
+keywords = [
+    "control-barrier-functions",
+    "multi-robot-systems",
+    "line-of-sight-connectivity",
+    "safe-reinforcement-learning",
+    "jax",
+    "graph-transformer",
+]
+dependencies = [
+    "jax>=0.4.25",
+    "flax>=0.8.0",
+    "optax>=0.2.0",
+    "numpy>=1.24.0",
+    "pyyaml>=6.0",
+    "matplotlib>=3.7.0",
+    "Pillow>=10.0.0",
+]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["los_dgppo*"]

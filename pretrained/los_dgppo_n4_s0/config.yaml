@@ -1,0 +1,65 @@
+variant: los_dgppo
+env_cfg:
+  scenario: RandomClutter
+  num_agents: 4
+  n_obs: 8
+  area_size: 2.0
+  max_steps: 200
+  dt: 0.03
+  v_max: 0.5
+  a_max: 10.0
+  car_radius: 0.05
+  r_sense: 0.5
+  r_lidar: 0.5
+  n_rays: 32
+  r_los_max: 0.44
+  r_los_0: 0.005
+  r_los_thr: 0.05
+  delta_obs: 0.022
+  delta_col: 0.022
+  goal_radius: 0.07
+  max_tree_degree: 3
+  k_ego_rays: 8
+  k_seg_rays: 2
+  r_cut_0: 0.28
+  eta_d: 0.75
+  eta_c: 2.5
+  w_p: 1.0
+  w_u: 0.01
+  w_v_goal: 0.15
+  w_dist: 0.3
+  w_occ: 0.5
+  use_los_cost: true
+  use_occlusion_head: true
+  use_los_dgcbf: true
+  use_occluder_graph: true
+algo_cfg:
+  algo: los_dgppo
+  seed: 0
+  embed_dim: 64
+  n_heads: 4
+  actor_gnn_layers: 2
+  vl_gnn_layers: 2
+  vh_gnn_layers: 2
+  lr_actor: 0.0003
+  lr_vl: 0.001
+  lr_vh: 0.001
+  max_grad_norm: 1.0
+  gamma_d: 0.99
+  gae_lambda: 0.95
+  gamma_cbf: 0.3
+  beta_cbf: 0.95
+  vh_gae_lambda: 0.9
+  cbf_eps: 0.005
+  nu_0: 1.5
+  nu_schedule: true
+  clip_eps: 0.2
+  coef_ent: 0.008
+  ppo_epochs: 2
+  minibatches: 8
+  total_updates: 3000
+  penalty_weight: 2.0
+  lagr_init: 0.5
+  lr_lagr: 0.005
+n_env: 128
+n_eval: 64
