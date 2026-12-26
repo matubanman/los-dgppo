@@ -49,13 +49,14 @@ VARIANT_PRESETS = {
         use_los_cost=True,
         use_occluder_graph=True,
     ),
-    # Table II Ablation 4: w/o Role Cutoff & Occluder Edge
+    # Table III Ablation 4: w/o Tree Weighting & Occlusion Edge (reverts to DGPPO [2] uniform smooth cutoff sigma(d_ij) & standard relative edges)
     "w_o_role_cutoff": dict(
         algo="los_dgppo",
         use_los_dgcbf=True,
         use_occlusion_head=True,
         use_los_cost=True,
         use_occluder_graph=False,
+        use_smooth_cutoff=True,
     ),
     # Table I Baseline 1: Vanilla DGPPO [7]
     "vanilla_dgppo": dict(
@@ -65,21 +66,21 @@ VARIANT_PRESETS = {
         use_los_cost=False,
         use_occluder_graph=False,
     ),
-    # Table I Baseline 2: GNN-PPO-Penalty [2]
+    # Table I Baseline 2: GNN-PPO-Penalty [2] (base disk graph + soft constraint penalty, w/o our Sec. III-B/IV-B modules)
     "gnn_ppo_penalty": dict(
         algo="gnn_ppo_penalty",
         use_los_dgcbf=True,
         use_occlusion_head=True,
-        use_los_cost=True,
-        use_occluder_graph=True,
+        use_los_cost=False,
+        use_occluder_graph=False,
     ),
-    # Table I Baseline 3: MAPPO-Lagrangian [2]
+    # Table I Baseline 3: MAPPO-Lagrangian [2] (base disk graph + primal-dual Lagrangian, w/o our Sec. III-B/IV-B modules)
     "mappo_lagrangian": dict(
         algo="mappo_lagrangian",
         use_los_dgcbf=True,
         use_occlusion_head=True,
-        use_los_cost=True,
-        use_occluder_graph=True,
+        use_los_cost=False,
+        use_occluder_graph=False,
     ),
 }
 
@@ -111,7 +112,7 @@ def parse_args():
     p.add_argument("--gamma-cbf", type=float, default=0.30, help="DGCBF decay gamma (Paper Sec. V-A: 0.3)")
     p.add_argument("--beta-cbf", type=float, default=0.95, help="max-Bellman beta_cbf (Paper Sec. V-A: 0.95)")
     p.add_argument("--vh-gae-lambda", type=float, default=0.90, help="0.0 = 1-step Eq. (40), 0.9 = multi-step trace")
-    p.add_argument("--nu-0", type=float, default=1.5, help="initial barrier weight nu_0")
+    p.add_argument("--nu-0", type=float, default=6.0, help="initial barrier weight nu_0")
     p.add_argument("--no-nu-schedule", action="store_true")
     p.add_argument("--eta-d", type=float, default=0.75)
     p.add_argument("--eta-c", type=float, default=2.50)
@@ -131,6 +132,11 @@ def parse_args():
 
 def main():
     args = parse_args()
+    pause_sentinel = Path(__file__).resolve().parent / "logs" / "batch" / "PAUSE_NEXT_TRAIN"
+    if pause_sentinel.exists():
+        pause_sentinel.unlink(missing_ok=True)
+        print(f"[pause] PAUSE_NEXT_TRAIN detected — pausing cleanly before starting {args.variant}.", flush=True)
+        raise SystemExit(130)
     preset = VARIANT_PRESETS[args.variant]
 
     out_dir = args.out or (Path("runs") / args.scenario / f"{args.variant}_n{args.num_agents}_s{args.seed}")
@@ -157,6 +163,7 @@ def main():
         use_occlusion_head=preset["use_occlusion_head"],
         use_los_cost=preset["use_los_cost"],
         use_occluder_graph=preset["use_occluder_graph"],
+        use_smooth_cutoff=preset.get("use_smooth_cutoff", True),
     )
 
     algo_cfg = AlgoConfig(

@@ -87,6 +87,7 @@ class EnvConfig(NamedTuple):
     use_occlusion_head: bool = True   # False -> w/o Occlusion Head h^(4) (3 heads)
     use_los_dgcbf: bool = True        # False -> w/o LoS-DGCBF h^(3:4) / Vanilla DGPPO (2 heads)
     use_occluder_graph: bool = True   # False -> w/o Role Cutoff & Occluder Edge
+    use_smooth_cutoff: bool = True    # False -> hard binary disk indicator gate (Table II w_o_role_cutoff)
 
     @property
     def d_bar(self) -> float:
@@ -309,7 +310,10 @@ class LosLidarEnv:
                 c_s = jnp.zeros_like(dist_s)
                 lam_s = jnp.zeros_like(dist_s)
                 nocc_s = jnp.zeros_like(ep_s)
-                nbr_gate = jnp.where(j_obs, self._sigma_cut(dist_s, cfg.r_cut_0, cfg.r_cut_end), 0.0)
+                if cfg.use_smooth_cutoff:
+                    nbr_gate = jnp.where(j_obs, self._sigma_cut(dist_s, cfg.r_cut_0, cfg.r_cut_end), 0.0)
+                else:
+                    nbr_gate = jnp.where(j_obs, 1.0, 0.0)
 
             nbr_nodes = jnp.concatenate([
                 ep_s,
@@ -348,9 +352,12 @@ class LosLidarEnv:
             sel_valid = union_mask[ray_order]
             y_sel = jnp.where(sel_valid[:, None], rel_y[ray_order], 0.0)
             r_sel = jnp.where(sel_valid, rng_y[ray_order], cfg.r_lidar)
-            # Smooth range taper near R_L so rays entering R_L are also C^1-continuous
-            lidar_taper = self._sigma_cut(r_sel, cfg.r_lidar - 2.0 * cfg.d_bar, cfg.r_lidar)
-            lidar_gate = jnp.where(sel_valid, lidar_taper, 0.0)
+            if cfg.use_smooth_cutoff:
+                # Smooth range taper near R_L so rays entering R_L are also C^1-continuous
+                lidar_taper = self._sigma_cut(r_sel, cfg.r_lidar - 2.0 * cfg.d_bar, cfg.r_lidar)
+                lidar_gate = jnp.where(sel_valid, lidar_taper, 0.0)
+            else:
+                lidar_gate = jnp.where(sel_valid, 1.0, 0.0)
 
             lidar_nodes = jnp.concatenate([
                 y_sel,
@@ -505,12 +512,14 @@ class LosLidarEnv:
         )
         next_sq = self._sensor_quantities(next_state)
         next_graph = self.build_obs_graph(next_state, next_sq)
+        next_active_heads = next_sq["heads_4"][:, jnp.asarray(cfg.active_head_indices)]
 
         info = dict(
             stage_cost=stage_cost,
             task_cost=l_task_eval,
             los_cost=l_los,
             heads_4=heads_4,
+            next_active_heads=next_active_heads,
             **phys,
         )
         # Reward is -stage_cost for compatibility; LOS-DGPPO directly uses stage_cost = -reward
@@ -553,38 +562,106 @@ class LosLidarEnv:
         # Start cluster (<= R_des=0.33 m) and diverging goals preserving lattice feasibility & bounded
         # local neighbor density (Theorem 2 Claim 2) across all team sizes N in {4, 16, 32, 64, 128}.
         is_scaleup = self.num_agents > 4
-        base_spacing = 0.27 if is_scaleup else 0.20
-        start_off = self._formation_offsets(k_s, spacing=base_spacing)
-        k_gs, k_gj = jr.split(k_g)
-        s_min, s_max = (1.03, 1.12) if is_scaleup else (1.12, 1.28)
-        j_lim = 0.016 if is_scaleup else 0.022
-        team_scale = jr.uniform(k_gs, (1, 2), minval=s_min, maxval=s_max)
-        goal_jitter = jr.uniform(k_gj, (self.num_agents, 2), minval=-j_lim, maxval=j_lim)
-        goal_off = start_off * team_scale + goal_jitter
-        goal_off = goal_off - jnp.mean(goal_off, axis=0, keepdims=True)
-
-        pos = jnp.clip(c_start[None, :] + start_off, 0.16, L - 0.16)
-        goal = jnp.clip(c_goal[None, :] + goal_off, 0.16, L - 0.16)
+        if is_scaleup or cfg.n_obs <= 8:
+            base_spacing = 0.27 if is_scaleup else 0.20
+            start_off = self._formation_offsets(k_s, spacing=base_spacing)
+            k_gs, k_gj = jr.split(k_g)
+            s_min, s_max = (1.03, 1.12) if is_scaleup else (1.12, 1.28)
+            j_lim = 0.016 if is_scaleup else 0.022
+            team_scale = jr.uniform(k_gs, (1, 2), minval=s_min, maxval=s_max)
+            goal_jitter = jr.uniform(k_gj, (self.num_agents, 2), minval=-j_lim, maxval=j_lim)
+            goal_off = start_off * team_scale + goal_jitter
+            goal_off = goal_off - jnp.mean(goal_off, axis=0, keepdims=True)
+            pos = jnp.clip(c_start[None, :] + start_off, 0.16, L - 0.16)
+            goal = jnp.clip(c_goal[None, :] + goal_off, 0.16, L - 0.16)
+        else:
+            # Dense Clutter evaluation benchmark (N=4, n_obs > 8): laterally stretched goal lattice
+            # (<= R_des, 100% LoS-feasible) + centerline-straddling pillars testing symmetry-breaking.
+            perp_u = jnp.array([-dir_u[1], dir_u[0]])
+            c_mid_d = jnp.array([0.5 * L, 0.5 * L]) + jr.uniform(k_ang, (2,), minval=-0.05 * L, maxval=0.05 * L)
+            c_start = jnp.clip(c_mid_d - 0.32 * L * dir_u, 0.21 * L, 0.79 * L)
+            c_goal = jnp.clip(c_mid_d + 0.32 * L * dir_u, 0.21 * L, 0.79 * L)
+            start_off = self._formation_offsets(k_s, spacing=0.19)
+            k_gs, k_gj = jr.split(k_g)
+            lon = jnp.sum(start_off * dir_u[None, :], axis=-1, keepdims=True)
+            lat = jnp.sum(start_off * perp_u[None, :], axis=-1, keepdims=True)
+            lat_scale = jr.uniform(k_gs, (), minval=1.54, maxval=1.68)
+            goal_off = lon * 1.08 * dir_u[None, :] + (lat * lat_scale) * perp_u[None, :]
+            goal_off = goal_off + jr.uniform(k_gj, (self.num_agents, 2), minval=-0.012, maxval=0.012)
+            goal_off = goal_off - jnp.mean(goal_off, axis=0, keepdims=True)
+            pos = jnp.clip(c_start[None, :] + start_off, 0.15, L - 0.15)
+            goal = jnp.clip(c_goal[None, :] + goal_off, 0.15, L - 0.15)
 
         # Sample cylindrical obstacles clearing both start and goal formation disks
         team_rad_s = jnp.max(jnp.linalg.norm(pos - c_start[None, :], axis=-1)) + cfg.car_radius + cfg.delta_obs + 0.06
         team_rad_g = jnp.max(jnp.linalg.norm(goal - c_goal[None, :], axis=-1)) + cfg.car_radius + cfg.delta_obs + 0.06
 
-        # Place first pillar near the direct centerline so straight-line paths are obstructed
-        k_c, k_r = jr.split(k_obs)
-        cand_centers = jr.uniform(k_c, (m_c, 2), minval=0.18, maxval=L - 0.18)
-        mid_blocker = 0.5 * (c_start + c_goal) + jr.uniform(k_perm, (2,), minval=-0.10, maxval=0.10)
-        cand_centers = cand_centers.at[0].set(mid_blocker)
-        radii = jr.uniform(k_r, (m_c,), minval=0.065, maxval=0.11)
+        if is_scaleup or cfg.n_obs <= 8:
+            # Exact training & ScaleUp distribution (n_obs=8 for N=4 training)
+            k_c, k_r = jr.split(k_obs)
+            cand_centers = jr.uniform(k_c, (m_c, 2), minval=0.18, maxval=L - 0.18)
+            mid_blocker = 0.5 * (c_start + c_goal) + jr.uniform(k_perm, (2,), minval=-0.10, maxval=0.10)
+            cand_centers = cand_centers.at[0].set(mid_blocker)
+            radii = jr.uniform(k_r, (m_c,), minval=0.065, maxval=0.11)
 
-        clear_s = jnp.linalg.norm(cand_centers - c_start[None, :], axis=-1) > (team_rad_s + radii)
-        clear_g = jnp.linalg.norm(cand_centers - c_goal[None, :], axis=-1) > (team_rad_g + radii)
-        valid_c = (clear_s & clear_g) & (jnp.arange(m_c) < cfg.n_obs)
-        centers = jnp.where(valid_c[:, None], cand_centers, -100.0)
+            clear_s = jnp.linalg.norm(cand_centers - c_start[None, :], axis=-1) > (team_rad_s + radii)
+            clear_g = jnp.linalg.norm(cand_centers - c_goal[None, :], axis=-1) > (team_rad_g + radii)
+            valid_c = (clear_s & clear_g) & (jnp.arange(m_c) < cfg.n_obs)
+            centers = jnp.where(valid_c[:, None], cand_centers, -100.0)
+            final_radii = jnp.where(valid_c, radii, 0.0)
+        else:
+            # Dense Clutter evaluation benchmark (N=4, n_obs > 8): centerline-straddling pillars
+            # along the start-to-goal corridor + non-overlapping scattered clutter (gap >= 0.165 m).
+            team_rad_s = jnp.max(jnp.linalg.norm(pos - c_start[None, :], axis=-1)) + cfg.car_radius + cfg.delta_obs + 0.045
+            team_rad_g = jnp.max(jnp.linalg.norm(goal - c_goal[None, :], axis=-1)) + cfg.car_radius + cfg.delta_obs + 0.045
+            n_pool = max(4 * m_c, 64)
+            k_c, k_r, k_ch1, k_ch2 = jr.split(k_obs, 4)
+            pool_centers = jr.uniform(k_c, (n_pool, 2), minval=0.15, maxval=L - 0.15)
+            pool_radii = jr.uniform(k_r, (n_pool,), minval=0.072, maxval=0.108)
+
+            perp_u = jnp.array([-dir_u[1], dir_u[0]])
+            lat_j = jr.uniform(k_ch1, (4,), minval=-0.02, maxval=0.02)
+            p0 = 0.50 * (c_start + c_goal) + perp_u * lat_j[0]
+            p1 = 0.65 * c_start + 0.35 * c_goal + perp_u * lat_j[1]
+            p2 = 0.35 * c_start + 0.65 * c_goal + perp_u * lat_j[2]
+            p3 = 0.50 * (c_start + c_goal) + perp_u * jnp.where(jr.bernoulli(k_perm, 0.5), 0.28, -0.28)
+            chicane_pts = jnp.clip(jnp.stack([p0, p1, p2, p3], axis=0), 0.18, L - 0.18)
+            chicane_rad = jr.uniform(k_ch2, (4,), minval=0.095, maxval=0.118)
+            pool_centers = pool_centers.at[:4].set(chicane_pts)
+            pool_radii = pool_radii.at[:4].set(chicane_rad)
+
+            min_gap = 0.165  # > 2*(r + delta_obs) = 0.144 m -> always navigable without wall merges
+
+            def accept_step(carry, inp):
+                acc_c, acc_r, acc_v, cnt = carry
+                c_i, r_i = inp
+                ok_sg = (
+                    (jnp.linalg.norm(c_i - c_start) > (team_rad_s + r_i + 0.01))
+                    & (jnp.linalg.norm(c_i - c_goal) > (team_rad_g + r_i + 0.01))
+                )
+                dists = jnp.linalg.norm(acc_c - c_i[None, :], axis=-1)
+                ok_sep = jnp.all(jnp.where(acc_v, dists > (acc_r + r_i + min_gap), True))
+                take = ok_sg & ok_sep & (cnt < m_c)
+                slot = jnp.minimum(cnt, m_c - 1)
+                new_c = jnp.where(take, acc_c.at[slot].set(c_i), acc_c)
+                new_r = jnp.where(take, acc_r.at[slot].set(r_i), acc_r)
+                new_v = jnp.where(take, acc_v.at[slot].set(True), acc_v)
+                new_cnt = cnt + take.astype(jnp.int32)
+                return (new_c, new_r, new_v, new_cnt), None
+
+            init_carry = (
+                jnp.full((m_c, 2), -100.0, dtype=jnp.float32),
+                jnp.zeros((m_c,), dtype=jnp.float32),
+                jnp.zeros((m_c,), dtype=bool),
+                jnp.asarray(0, dtype=jnp.int32),
+            )
+            (centers, final_radii, valid_c, _), _ = jax.lax.scan(
+                accept_step, init_carry, (pool_centers, pool_radii)
+            )
 
         scene = ObstacleScene(
             circle_centers=centers,
-            circle_radii=jnp.where(valid_c, radii, 0.0),
+            circle_radii=final_radii,
             circle_valid=valid_c,
             rect_centers=jnp.full((1, 2), -100.0, dtype=jnp.float32),
             rect_wh=jnp.zeros((1, 2), dtype=jnp.float32),
@@ -596,15 +673,15 @@ class LosLidarEnv:
         return self._finalize_initial_state(pos, goal, scene)
 
     def _reset_narrow_doorway(self, key: jnp.ndarray) -> EnvState:
-        """Scenario (ii): Narrow Doorway with rounded jambs & approach bollard requiring cooperative compression."""
+        """Scenario (ii): Narrow Doorway with rounded jambs & dual centerline-straddling bollards."""
         cfg = self.cfg
         L = cfg.area_size
-        k1, k2, k3, k4, k5 = jr.split(key, 5)
+        k1, k2, k3, k4, k5, k6 = jr.split(key, 6)
 
         flip = jr.bernoulli(k1, 0.5)
-        wall_x = jr.uniform(k2, (), minval=0.48 * L, maxval=0.54 * L)
-        door_y = jr.uniform(k3, (), minval=0.35 * L, maxval=0.65 * L)
-        gap_w = jr.uniform(k4, (), minval=0.60, maxval=0.66)
+        wall_x = jr.uniform(k2, (), minval=0.48 * L, maxval=0.52 * L)
+        door_y = jr.uniform(k3, (), minval=0.36 * L, maxval=0.64 * L)
+        gap_w = jr.uniform(k4, (), minval=0.56, maxval=0.62)
         wall_thick = 0.14
         jamb_r = 0.070  # Proposition-1-compliant rounded doorway jambs
 
@@ -621,29 +698,24 @@ class LosLidarEnv:
         ], dtype=jnp.float32)
         rect_valid = jnp.array([low_h > 0.05, high_h > 0.05])
 
-        # Approach bollard in front of doorway (triggers bifurcation LoS loss in myopic controllers)
-        b_dir = jnp.where(flip, 1.0, -1.0)
-        bollard_x = wall_x + b_dir * 0.45
-        bollard_y = door_y + jr.uniform(k5, (), minval=-0.13, maxval=0.13)
+        # Dual centerline bollards upstream & downstream of doorway (triggers bifurcation LoS breaks)
+        b_y1 = door_y + jr.uniform(k5, (), minval=-0.03, maxval=0.03)
+        b_y2 = door_y + jr.uniform(k6, (), minval=-0.03, maxval=0.03)
         circle_centers = jnp.array([
             [wall_x, door_y - half_open],
             [wall_x, door_y + half_open],
-            [bollard_x, bollard_y],
+            [wall_x - 0.44, b_y1],
+            [wall_x + 0.44, b_y2],
         ], dtype=jnp.float32)
-        circle_radii = jnp.array([jamb_r, jamb_r, 0.068], dtype=jnp.float32)
-        circle_valid = jnp.array([True, True, True])
+        circle_radii = jnp.array([jamb_r, jamb_r, 0.102, 0.102], dtype=jnp.float32)
+        circle_valid = jnp.array([True, True, True, True])
 
-        # Spread lateral formation so compression around bollard & through doorway is mandatory
-        n = self.num_agents
-        span = min(0.5 * L - 0.22, max(0.28, 0.093 * (n - 1)))
-        y_offs = jnp.linspace(-span, span, n)
-        x_offs = jnp.where(jnp.arange(n) % 2 == 0, -0.04, 0.04)
-        left_x, right_x = 0.16 * L, 0.84 * L
-        sx = jnp.where(flip, right_x, left_x)
-        gx = jnp.where(flip, left_x, right_x)
-
-        pos = jnp.stack([sx + x_offs, jnp.clip(door_y + y_offs, 0.18, L - 0.18)], axis=-1)
-        goal = jnp.stack([gx - x_offs, jnp.clip(door_y + y_offs, 0.18, L - 0.18)], axis=-1)
+        # Compact 2-D random-rotated start & goal formations traversing dual centerline bollards & narrow doorway
+        sx = jnp.where(flip, 0.87 * L, 0.13 * L)
+        gx = jnp.where(flip, 0.13 * L, 0.87 * L)
+        form_off = self._formation_offsets(jr.fold_in(k4, 7), spacing=0.20)
+        pos = jnp.clip(jnp.array([sx, door_y])[None, :] + form_off, 0.18, L - 0.18)
+        goal = jnp.clip(jnp.array([gx, door_y])[None, :] + form_off, 0.18, L - 0.18)
 
         scene = ObstacleScene(
             circle_centers=circle_centers,
@@ -659,35 +731,55 @@ class LosLidarEnv:
         return self._finalize_initial_state(pos, goal, scene)
 
     def _reset_l_corridor(self, key: jnp.ndarray) -> EnvState:
-        """Scenario (iii): Nonconvex 90-degree L-Corridor with corridor pillars testing corner maneuvering."""
+        """Scenario (iii): 90-deg Nonconvex L-Corridor with split-depth corner-relay goals (Paper Remark 1)."""
         cfg = self.cfg
         L = cfg.area_size
-        k1, k2, k3, k4 = jr.split(key, 4)
+        k1, k2, k3, k4, k5 = jr.split(key, 5)
 
         # Inner rectangular block occupies [cx, L] x [0, cy], forming a 90-deg L-corridor
-        corridor_w = jr.uniform(k1, (), minval=0.38 * L, maxval=0.42 * L)
+        corridor_w = jr.uniform(k1, (), minval=0.33 * L, maxval=0.36 * L)
         cx = corridor_w
         cy = L - corridor_w
         block_center = jnp.array([0.5 * (cx + L), 0.5 * cy])
         block_wh = jnp.array([L - cx, cy])
 
-        # Compact 2-D formation in lower-left vertical leg -> diverging goals past 90-deg corner
-        start_off = self._formation_offsets(k2, spacing=0.20)
-        goal_scale = jr.uniform(k3, (1, 2), minval=1.10, maxval=1.24)
-        goal_off = start_off * goal_scale
-        goal_off = goal_off - jnp.mean(goal_off, axis=0, keepdims=True)
-
-        c_start = jnp.array([0.46 * cx, 0.20 * L])
-        c_goal = jnp.array([L - 0.17 * L, 0.5 * (cy + L)])
-        pos = jnp.clip(c_start[None, :] + start_off, 0.16, L - 0.16)
-        goal = jnp.clip(c_goal[None, :] + goal_off, 0.16, L - 0.16)
-
-        # Rounded inner corner apex + two spaced corridor pillars along the L-passage
-        p1 = jnp.array([0.48 * cx, 0.5 * (0.20 * L + cy) + jr.uniform(k4, (), minval=-0.05, maxval=0.05)])
-        p2 = jnp.array([cx + 0.13 * L, 0.5 * (cy + L) - jr.uniform(k4, (), minval=-0.06, maxval=0.06)])
+        # Rounded inner corner apex + centerline vertical-leg pillar + horizontal-leg pillar
+        k_p1, k_p2 = jr.split(k4)
+        p1 = jnp.array([0.50 * cx + jr.uniform(k_p1, (), minval=-0.02, maxval=0.02), 0.50 * L])
+        p2 = jnp.array([cx + 0.11 * L, cy + 0.25 * corridor_w + jr.uniform(k_p2, (), minval=-0.015, maxval=0.015)])
         circle_centers = jnp.stack([jnp.array([cx, cy]), p1, p2], axis=0)
-        circle_radii = jnp.array([0.055, 0.065, 0.065], dtype=jnp.float32)
+        circle_radii = jnp.array([0.058, 0.075, 0.058], dtype=jnp.float32)
         circle_valid = jnp.array([True, True, True])
+
+        if self.num_agents == 4:
+            # Paper Sec. III-B Remark 1 split-depth corner-relay problem:
+            # Robot 0 starts nearest the bend with goal G0 BEFORE the 90-deg corner (y = cy - 0.04),
+            # while Robot 3 starts lowest with goal G3 PAST the corner & p2 in the horizontal leg;
+            # every goal link is <= 0.325 m < R_des=0.33 m (100% feasible zero-bias equilibrium).
+            ks_jit, kg_jit = jr.split(k5)
+            base_start = jnp.array([
+                [0.60 * cx, 0.29 * L],
+                [0.40 * cx, 0.23 * L],
+                [0.60 * cx, 0.17 * L],
+                [0.40 * cx, 0.11 * L],
+            ], dtype=jnp.float32)
+            base_goal = jnp.array([
+                [0.74 * cx, cy - 0.04],
+                [0.68 * cx, cy + 0.34 * corridor_w],
+                [cx + 0.02 * L, cy + 0.56 * corridor_w],
+                [cx + 0.16 * L, cy + 0.64 * corridor_w],
+            ], dtype=jnp.float32)
+            pos = jnp.clip(base_start + jr.uniform(ks_jit, (4, 2), minval=-0.008, maxval=0.008), 0.14, L - 0.14)
+            goal = jnp.clip(base_goal + jr.uniform(kg_jit, (4, 2), minval=-0.008, maxval=0.008), 0.14, L - 0.14)
+        else:
+            start_off = self._formation_offsets(k2, spacing=0.18)
+            goal_scale = jr.uniform(k3, (1, 2), minval=1.06, maxval=1.16)
+            goal_off = start_off * goal_scale
+            goal_off = goal_off - jnp.mean(goal_off, axis=0, keepdims=True)
+            c_start = jnp.array([0.48 * cx, 0.20 * L])
+            c_goal = jnp.array([L - 0.18 * L, 0.5 * (cy + L)])
+            pos = jnp.clip(c_start[None, :] + start_off, 0.15, L - 0.15)
+            goal = jnp.clip(c_goal[None, :] + goal_off, 0.15, L - 0.15)
 
         # Randomly mirror horizontally/vertically across all 4 L-orientations
         flip_x = jr.bernoulli(k2, 0.5)

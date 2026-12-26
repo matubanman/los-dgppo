@@ -1,4 +1,4 @@
-"""Evaluate trained LOS-DGPPO / baseline checkpoints or Reactive LoS-CBF-QP (Paper Table I & II).
+"""Evaluate trained checkpoints, DecCBF-QP+LoS, or the legacy two-step controller.
 
 Supports zero-shot team-size scale-up (e.g. trained on N=4, evaluated on N=16, 32, 64, 128)
 and optional trajectory GIF rendering showing obstacles, goals, and designated tree T_* LoS links.
@@ -15,7 +15,8 @@ import jax.random as jr
 import numpy as np
 import yaml
 
-from los_dgppo.algo import AlgoConfig, LosDgppoAlgo, rollout_reactive_baseline, summarize_paper_metrics
+from los_dgppo.algo import (DEFAULT_DEC_CBF_ALPHA, AlgoConfig, LosDgppoAlgo, dec_cbf_qp_action,
+                            rollout_baseline, summarize_paper_metrics)
 from los_dgppo.algo.baselines import reactive_los_cbf_qp_action
 from los_dgppo.env import make_env
 
@@ -111,12 +112,18 @@ def render_episode_gif(env, act_fn, key: jnp.ndarray, out_path: Path, fps: int =
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--run", type=Path, default=None, help="run directory produced by train.py")
+    controller = p.add_mutually_exclusive_group(required=True)
+    controller.add_argument("--run", type=Path, help="run directory produced by train.py")
+    controller.add_argument("--dec-cbf-qp", action="store_true", help="evaluate DecCBF-QP+LoS")
+    controller.add_argument("--reactive-cbf-qp", action="store_true",
+                            help="reproduce the legacy two-step predictive controller (not a QP)")
+    p.add_argument("--dec-cbf-alpha", type=float, default=DEFAULT_DEC_CBF_ALPHA,
+                   help="outer gain for DecCBF-QP+LoS (default: %(default)s)")
     p.add_argument("--checkpoint", type=str, default="best", help="checkpoint name ('best' or update step)")
-    p.add_argument("--reactive-cbf-qp", action="store_true", help="evaluate Reactive LoS-CBF-QP baseline")
     p.add_argument("--scenario", type=str, default=None, help="override scenario (e.g. ScaleUp)")
     p.add_argument("-n", "--num-agents", type=int, default=None, help="override N (e.g. 16, 32, 64, 128)")
     p.add_argument("--obs", type=int, default=None)
+    p.add_argument("--max-steps", type=int, default=None)
     p.add_argument("--episodes", type=int, default=128)
     p.add_argument("--batch-size", type=int, default=32)
     p.add_argument("--seed", type=int, default=2026)
@@ -126,9 +133,7 @@ def main():
     p.add_argument("--out", type=Path, default=None)
     args = p.parse_args()
 
-    if not args.reactive_cbf_qp and args.run is None:
-        raise SystemExit("Provide either --run <run_dir> or --reactive-cbf-qp")
-
+    controller_info = {}
     if args.run is not None:
         cfg_data = yaml.safe_load((args.run / "config.yaml").read_text())
         env_kw = dict(cfg_data["env_cfg"])
@@ -144,6 +149,8 @@ def main():
             env_kw.pop("n_obs", None)
         if args.obs is not None:
             env_kw["n_obs"] = args.obs
+        if args.max_steps is not None:
+            env_kw["max_steps"] = args.max_steps
         scenario = env_kw.pop("scenario")
         num_agents = env_kw.pop("num_agents")
         env = make_env(scenario=scenario, num_agents=num_agents, **env_kw)
@@ -159,10 +166,18 @@ def main():
     else:
         sc = args.scenario or "RandomClutter"
         n_ag = args.num_agents or 4
-        env = make_env(scenario=sc, num_agents=n_ag, n_obs=args.obs)
-        run_batch = lambda keys: rollout_reactive_baseline(env, keys, record_obs=False)
-        act_single = jax.jit(lambda g: reactive_los_cbf_qp_action(env, g))
-        label = "Reactive LoS-CBF-QP"
+        env = make_env(scenario=sc, num_agents=n_ag, n_obs=args.obs, max_steps=args.max_steps)
+        if args.dec_cbf_qp:
+            if not np.isfinite(args.dec_cbf_alpha) or args.dec_cbf_alpha <= 0:
+                p.error("--dec-cbf-alpha must be finite and positive")
+            act_single = jax.jit(lambda g: dec_cbf_qp_action(env, g, args.dec_cbf_alpha)[0])
+            label = "DecCBF-QP+LoS"
+            controller_info = dict(variant="dec_cbf_qp", dec_cbf_alpha=args.dec_cbf_alpha)
+        else:
+            act_single = jax.jit(lambda g: reactive_los_cbf_qp_action(env, g))
+            label = "Two-step controller (legacy, not a QP)"
+            controller_info = dict(variant="reactive_cbf_qp")
+        run_batch = lambda keys: rollout_baseline(env, keys, act_single)
 
     all_keys = jr.split(jr.PRNGKey(args.seed), args.episodes)
     batches = []
@@ -179,6 +194,7 @@ def main():
             task_costs=np.asarray(b.task_costs),
             any_collision=np.asarray(b.any_collision),
             los_connected=np.asarray(b.los_connected),
+            tree_preserved=np.asarray(b.tree_preserved),
             all_at_goal=np.asarray(b.all_at_goal),
             all_ever_goal=np.asarray(b.all_ever_goal),
             agent_collision=np.asarray(b.agent_collision) if b.agent_collision is not None else None,
@@ -190,6 +206,7 @@ def main():
         task_costs=jnp.asarray(np.concatenate([b.task_costs for b in batches], axis=0)),
         any_collision=jnp.asarray(np.concatenate([b.any_collision for b in batches], axis=0)),
         los_connected=jnp.asarray(np.concatenate([b.los_connected for b in batches], axis=0)),
+        tree_preserved=jnp.asarray(np.concatenate([b.tree_preserved for b in batches], axis=0)),
         all_at_goal=jnp.asarray(np.concatenate([b.all_at_goal for b in batches], axis=0)),
         all_ever_goal=jnp.asarray(np.concatenate([b.all_ever_goal for b in batches], axis=0)),
         agent_collision=(
@@ -218,6 +235,7 @@ def main():
         )
     report = dict(
         method=label,
+        **controller_info,
         scenario=env.cfg.scenario,
         num_agents=env.num_agents,
         area_size=env.area_size,

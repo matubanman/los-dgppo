@@ -1,8 +1,8 @@
-"""Paper metrics summarizer and Reactive LoS-CBF-QP baseline (Paper Sec. V-A, Table I)."""
+"""Paper metrics and rollouts for local, untrained controllers."""
 
+from functools import partial
 import jax
 import jax.numpy as jnp
-import jax.random as jr
 import jax.tree_util as jtu
 
 from ..env.los_lidar_env import LosLidarEnv
@@ -11,7 +11,7 @@ from .los_dgppo import TrajectoryBatch
 
 
 def summarize_paper_metrics(batch: TrajectoryBatch) -> dict[str, float]:
-    """Compute the four Table I / Table II metrics plus per-agent Scale-Up metrics."""
+    """Report global connectivity and, when recorded, fixed-tree preservation separately."""
     ep_safe = ~jnp.any(batch.any_collision, axis=1)        # (B,) zero robot or obstacle collisions
     ep_los = jnp.all(batch.los_connected, axis=1)          # (B,) all-time G_LoS(x_k) connectivity
     ep_reach_final = batch.all_at_goal[:, -1]              # (B,) all robots inside goal_radius at end
@@ -30,6 +30,11 @@ def summarize_paper_metrics(batch: TrajectoryBatch) -> dict[str, float]:
         task_cost=float(jnp.mean(ep_task_cost)),
         stage_cost=float(jnp.mean(jnp.sum(batch.stage_costs, axis=1))),
     )
+    if batch.tree_preserved is not None:
+        ep_tree = jnp.all(batch.tree_preserved, axis=1)
+        out["tree_pct"] = float(jnp.mean(ep_tree) * 100.0)
+        out["tree_step_pct"] = float(jnp.mean(batch.tree_preserved) * 100.0)
+        out["safe_tree_reach_pct"] = float(jnp.mean(ep_safe & ep_tree & ep_reach_final) * 100.0)
     if batch.agent_collision is not None:
         ag_safe = ~jnp.any(batch.agent_collision, axis=1)  # (B, N)
         out["agent_safety_pct"] = float(jnp.mean(ag_safe.astype(jnp.float32)) * 100.0)
@@ -41,15 +46,14 @@ def summarize_paper_metrics(batch: TrajectoryBatch) -> dict[str, float]:
 
 def reactive_los_cbf_qp_action(env: LosLidarEnv, obs: LocalObsGraph,
                                gamma_cbf: float = 0.30, slack_weight: float = 40.0) -> jnp.ndarray:
-    """Decentralized myopic slack-relaxed High-Order / 2-step Lookahead LoS-CBF-QP baseline.
+    """Legacy two-step predictive controller (historical name only; not a QP).
 
     For each robot i independently using ONLY its local observation o_{i,k}:
       1) Nominal PD goal controller: u_i^nom = clip(k_p * (p_i^goal - p_i) - k_d * v_i, -1, 1)
       2) Evaluates a 2-step local Euler lookahead (since double integrator has relative degree 2,
          position at k+2 depends on u_{i,k}) against observed local LiDAR points, observed
-         neighbors (assuming constant velocity), and observed designated tree links, solving
-         min_{u in [-1,1]^2} ||u - u^nom||^2 + slack_weight * sum_m [h_i^{(m),pred}(u) - (1-gamma) h_i^{(m)}]_+^2
-         over a fine polar+grid action lattice + projected gradient refinement.
+         neighbors (assuming constant velocity), and observed designated tree links.
+         Search a grid with squared violation penalties and refine by projected gradient.
     """
     cfg = env.cfg
     dt = cfg.dt
@@ -134,14 +138,21 @@ def reactive_los_cbf_qp_action(env: LosLidarEnv, obs: LocalObsGraph,
 
 def rollout_reactive_baseline(env: LosLidarEnv, keys: jnp.ndarray,
                               record_obs: bool = False) -> TrajectoryBatch:
-    """Vectorized rollout of the Reactive LoS-CBF-QP baseline."""
+    """Preserve the original two-step controller for historical reproductions."""
+    return rollout_baseline(env, keys, partial(reactive_los_cbf_qp_action, env), record_obs)
+
+
+@partial(jax.jit, static_argnames=("env", "act_fn", "record_obs"))
+def rollout_baseline(env: LosLidarEnv, keys: jnp.ndarray, act_fn,
+                     record_obs: bool = False) -> TrajectoryBatch:
+    """Vectorized rollout of a deterministic controller returning actions only."""
 
     def single_ep(ep_key):
         init_graph = env.reset(ep_key)
         init_stripped = init_graph.strip_env_state() if record_obs else None
 
         def body(graph, _):
-            action = reactive_los_cbf_qp_action(env, graph)
+            action = act_fn(graph)
             next_graph, _, active_heads, _, info = env.step(graph, action)
             if record_obs:
                 step_out = (
@@ -169,9 +180,9 @@ def rollout_reactive_baseline(env: LosLidarEnv, keys: jnp.ndarray,
                     info["agent_collision"],
                     info["at_goal"],
                 )
-            return next_graph, step_out
+            return next_graph, (step_out, info["tree_preserved"])
 
-        _, outs = jax.lax.scan(body, init_graph, None, length=env.max_episode_steps)
+        _, (outs, tree_preserved) = jax.lax.scan(body, init_graph, None, length=env.max_episode_steps)
         if record_obs:
             (next_stripped_seq, actions, log_pis, stage_costs, task_costs,
              heads, any_col, los_conn, all_goal, all_ever, ag_col, ag_goal) = outs
@@ -198,6 +209,7 @@ def rollout_reactive_baseline(env: LosLidarEnv, keys: jnp.ndarray,
             all_ever_goal=all_ever,
             agent_collision=ag_col,
             agent_at_goal=ag_goal,
+            tree_preserved=tree_preserved,
         )
 
-    return jax.jit(jax.vmap(single_ep))(keys)
+    return jax.vmap(single_ep)(keys)

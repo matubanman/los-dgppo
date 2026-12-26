@@ -1,10 +1,13 @@
 {
-  "step": 2500,
-  "safety_pct": 92.1875,
+  "step": 2700,
+  "safety_pct": 100.0,
   "los_pct": 100.0,
-  "safe_los_reach_pct": 92.1875,
-  "safe_los_visit_pct": 92.1875,
+  "los_step_pct": 100.0,
+  "safe_los_reach_pct": 100.0,
+  "safe_los_visit_pct": 100.0,
   "reach_pct": 100.0,
-  "task_cost": 46.74299240112305,
-  "stage_cost": 48.74000930786133
+  "task_cost": 42.53290939331055,
+  "stage_cost": 44.13924026489258,
+  "agent_safety_pct": 100.0,
+  "agent_reach_pct": 100.0
 }

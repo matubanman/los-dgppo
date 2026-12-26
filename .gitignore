@@ -17,6 +17,22 @@ dist/
 /results/
 /visualizations/
 
+# Local private review notes & scratch drafts
+/意见
+/意见2
+/_cgi-bin_*
+/hardware_scenarios_*.gif
+/hardware_scenarios_*.png
+/diagnose_scaleup.py
+/plot_scaleup_cases.py
+/plot_scaleup_trajectories.py
+/replay_scaleup.py
+/sim_hardware_scenarios.py
+/render_hardware_gif.py
+/plot_diffdrive_4x4.py
+/render_diffdrive_gifs.py
+/test_dec_cbf_qp.py
+
 # Editor & OS files
 .vscode/
 .idea/

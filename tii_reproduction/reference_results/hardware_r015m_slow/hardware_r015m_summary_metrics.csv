@@ -1,0 +1,5 @@
+﻿scenario_id,kinematics_mode,robot_collision_radius_m,spatial_scale_S,duration_s,collision_steps,safety_rate_pct,designated_los_pct,min_inter_robot_center_dist_m,min_inter_robot_surface_clr_m,min_obstacle_surface_clr_m,max_tree_link_len_m,comm_range_limit_Rc_m,min_tree_los_clr_m,max_linear_speed_mps,max_v_cmd_mps,max_omega_cmd_radps,first_all_within_0p21m_s,final_goal_err_mean_m,final_goal_err_max_m,path_length_mean_m
+Scenario_1_Five_Barrel_Morph_r015,DiffDrive_50Hz_ClosedLoop,0.15,3.0,32.0,0,100.0,100.0,0.3257,0.0257,0.0687,0.6697,1.32,0.1556,0.2,0.2,1.8,24.8,0.0475,0.0546,3.4446
+Scenario_1_Five_Barrel_Morph_r015,Planar_10Hz_ClosedLoop,0.15,3.0,32.0,0,100.0,100.0,0.3258,0.0258,0.0807,0.6417,1.32,0.1698,0.2,0.2,1.0422,24.3,0.0381,0.0536,3.3713
+Scenario_2_S_Corridor_r015,DiffDrive_50Hz_ClosedLoop,0.15,3.0,48.0,0,100.0,100.0,0.3177,0.0177,0.0345,1.1625,1.32,0.1559,0.2,0.2,1.7253,45.5,0.0592,0.1234,5.3001
+Scenario_2_S_Corridor_r015,Planar_10Hz_ClosedLoop,0.15,3.0,48.0,0,100.0,100.0,0.3309,0.0309,0.031,1.1491,1.32,0.0322,0.2,0.2,0.8805,35.6,0.0447,0.0715,4.8022

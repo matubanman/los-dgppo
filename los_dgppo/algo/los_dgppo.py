@@ -46,6 +46,8 @@ class TrajectoryBatch(NamedTuple):
     all_ever_goal: jnp.ndarray # (B, K) bool
     agent_collision: jnp.ndarray = None  # (B, K, N) bool optional per-robot collision
     agent_at_goal: jnp.ndarray = None    # (B, K, N) bool optional per-robot goal reach
+    heads_kp1: jnp.ndarray = None        # (B, K+1, N, M_c) h_i^{(m)}(o_{i,k}) for k=0..K
+    tree_preserved: jnp.ndarray = None   # (B, K) bool, all designated edges valid at x_k
 
 
 class AlgoConfig(NamedTuple):
@@ -67,8 +69,10 @@ class AlgoConfig(NamedTuple):
     gamma_cbf: float = 0.30    # DGCBF decay rate gamma in (0, 1) (Eq. 15, 37; Sec. V-A: 0.3)
     beta_cbf: float = 0.95     # max-Bellman discount beta_cbf (Eq. 40; Sec. V-A: 0.95)
     vh_gae_lambda: float = 0.90  # O(K) lambda-trace of Eq. (40) (0.0 = 1-step Eq. 40; same fixed point)
+    vh_q_lambda: float = 0.75    # short multi-step stochastic lookahead resolving relative-degree-2 dynamics
+    vh_floor: float = -0.22      # safe-interior floor preserving {V^h <= 0} while avoiding interior false gating
     cbf_eps: float = 0.005     # small invariance margin on C_{psi,i}^{(m)}
-    nu_0: float = 1.5          # initial barrier weight nu_0 (Algorithm 1)
+    nu_0: float = 6.0          # initial barrier weight nu_0 (Algorithm 1: 6 -> 12 -> 24)
     nu_schedule: bool = True   # double nu_t at 50% and 75% of updates (Algorithm 1 lines 11-13)
     clip_eps: float = 0.20     # PPO clip epsilon (Eq. 42)
     coef_ent: float = 0.008    # entropy coefficient c_ent (Eq. 42)
@@ -120,6 +124,17 @@ def compute_per_head_max_bellman(heads: jnp.ndarray, vh_kp1: jnp.ndarray,
 
     _, targets = jax.lax.scan(scan_fn, vh_kp1[-1], (heads, vh_next_all), reverse=True)
     return targets
+
+
+def dominate_vh(raw_vh: jnp.ndarray, heads: jnp.ndarray, sharpness: float = 20.0) -> jnp.ndarray:
+    """Smooth upper bound guaranteeing V_psi^{h^(m)}(o_{i,k}) >= h_i^{(m)}(o_{i,k}) (Theorems 1 & 2)."""
+    return heads + jax.nn.softplus(sharpness * (raw_vh - heads)) / sharpness
+
+
+def clamp_barrier_floor(vh: jnp.ndarray, floor: float = -0.22, sharpness: float = 20.0) -> jnp.ndarray:
+    """Smooth safe-interior floor preserving exact zero-sublevel set {V^h <= 0} while preventing
+    spurious DGCBF decay triggers inside the safe comfort and cooperative l_LoS buffer zones."""
+    return floor + jax.nn.softplus(sharpness * (vh - floor)) / sharpness
 
 
 class LosDgppoAlgo:
@@ -207,7 +222,7 @@ class LosDgppoAlgo:
         """JIT-compiled vectorized rollout across B parallel environments.
 
         Set record_obs=False during pure metric evaluation (evaluate.py / ScaleUp N=128)
-        so jax.lax.scan only accumulates the 6 scalar per-step metrics (< 50 MB VRAM).
+        to collect per-step metrics, including fixed-tree status, without storing observations.
         """
 
         def single_episode(actor_params, ep_key):
@@ -233,6 +248,7 @@ class LosDgppoAlgo:
                         info["stage_cost"],
                         info["task_cost"],
                         active_heads,
+                        info["next_active_heads"],
                         info["any_collision"],
                         info["los_connected"],
                         info["all_at_goal"],
@@ -250,22 +266,25 @@ class LosDgppoAlgo:
                         info["all_ever_reached"],
                         info["agent_collision"],
                         info["at_goal"],
+                        info["tree_preserved"],
                     )
                 return next_graph, step_out
 
             _, outs = jax.lax.scan(body, init_graph, step_keys)
             if record_obs:
                 (next_stripped_seq, actions, log_pis, stage_costs, task_costs,
-                 heads, any_col, los_conn, all_goal, all_ever, ag_col, ag_goal) = outs
+                 heads, next_heads, any_col, los_conn, all_goal, all_ever, ag_col, ag_goal) = outs
                 obs_seq = jtu.tree_map(
                     lambda x0, xs: jnp.concatenate([x0[None], xs], axis=0),
                     init_stripped,
                     next_stripped_seq,
                 )
+                heads_kp1 = jnp.concatenate([heads, next_heads[-1:]], axis=0)
+                tree_preserved = None
             else:
                 (stage_costs, task_costs, any_col, los_conn,
-                 all_goal, all_ever, ag_col, ag_goal) = outs
-                obs_seq, actions, log_pis, heads = None, None, None, None
+                 all_goal, all_ever, ag_col, ag_goal, tree_preserved) = outs
+                obs_seq, actions, log_pis, heads, heads_kp1 = None, None, None, None, None
 
             return TrajectoryBatch(
                 obs_seq=obs_seq,
@@ -280,6 +299,8 @@ class LosDgppoAlgo:
                 all_ever_goal=all_ever,
                 agent_collision=ag_col,
                 agent_at_goal=ag_goal,
+                heads_kp1=heads_kp1,
+                tree_preserved=tree_preserved,
             )
 
         return jax.jit(jax.vmap(single_episode, in_axes=(None, 0)))
@@ -360,28 +381,48 @@ class LosDgppoAlgo:
 
         # 2. Composite pseudo-advantage \tilde{A}_{i,k} (Paper Eq. 37 & 41)
         if self.use_barrier_critic:
-            vh_stoch_kp1 = self._eval_over_bk(
+            raw_vh_stoch_kp1 = self._eval_over_bk(
                 lambda g: vh_state.apply_fn(vh_state.params, g), stoch_batch.obs_seq
             )  # (B, K+1, N, M_c)
-            # Eq. (37): C_{psi,i}^{(m)} = V^h(o_{i,k+1}) - (1 - gamma_cbf) V^h(o_{i,k})
-            c_res = vh_stoch_kp1[:, 1:] - (1.0 - cfg.gamma_cbf) * vh_stoch_kp1[:, :-1]
-            c_hat = jnp.max(jnp.maximum(0.0, c_res + cfg.cbf_eps), axis=-1)  # (B, K, N)
-            is_safe = jnp.all(c_res <= 0.0, axis=-1)                          # (B, K, N)
+            vh_stoch_kp1 = dominate_vh(raw_vh_stoch_kp1, stoch_batch.heads_kp1)
+
+            # Multi-step max-Bellman barrier Q-target along stochastic trajectory (resolves relative-degree-2)
+            qh_stoch = jax.vmap(
+                ft.partial(compute_per_head_max_bellman, beta_cbf=cfg.beta_cbf, lam=cfg.vh_q_lambda)
+            )(stoch_batch.heads, vh_stoch_kp1)  # (B, K, N, M_c)
+
+            # Clamp safe-interior floor (< 0) so comfort/l_LoS buffer transitions never false-trigger
+            v_b = clamp_barrier_floor(vh_stoch_kp1[:, :-1], floor=cfg.vh_floor)
+            q_b = clamp_barrier_floor(qh_stoch, floor=cfg.vh_floor)
+
+            # Eq. (37): DGCBF decay residual near/beyond the zero-sublevel boundary
+            c_res = q_b - (1.0 - cfg.gamma_cbf) * v_b
+            a_safe_m = jnp.where(q_b > -0.10, jnp.maximum(0.0, c_res + cfg.cbf_eps), 0.0)
+            # Baseline-centered rescue advantage when V^h approaches/exceeds zero (prevents std drift)
+            a_rescue_m = q_b - v_b
+            alpha_rescue = jax.nn.sigmoid(35.0 * (v_b + 0.03))
+            a_cbf = jnp.sum((1.0 - alpha_rescue) * a_safe_m + alpha_rescue * a_rescue_m, axis=-1)  # (B, K, N)
+
+            # Eq. (41): gate task advantage ONLY on genuine boundary-active DGCBF violations
+            is_boundary_unsafe = jnp.any((q_b > -0.06) & (c_res > 0.0), axis=-1)
+            is_safe = ~is_boundary_unsafe
             safe_frac = jnp.mean(is_safe.astype(jnp.float32))
-            # Eq. (41): decoupled projection switching per agent-step
-            a_tilde = jnp.where(is_safe, adv_l_bar[:, :, None], 0.0) + nu_t * c_hat
+            a_tilde = jnp.where(is_safe, adv_l_bar[:, :, None], 0.0) + nu_t * a_cbf
 
             # Deterministic rollout max-Bellman targets (Eq. 40)
-            vh_det_kp1 = self._eval_over_bk(
+            raw_vh_det_kp1 = self._eval_over_bk(
                 lambda g: vh_state.apply_fn(vh_state.params, g), det_batch.obs_seq
             )
+            vh_det_kp1 = dominate_vh(raw_vh_det_kp1, det_batch.heads_kp1)
             target_vh = jax.vmap(
                 ft.partial(compute_per_head_max_bellman, beta_cbf=cfg.beta_cbf, lam=cfg.vh_gae_lambda)
             )(det_batch.heads, vh_det_kp1)  # (B, K, N, M_c)
+            target_vh_stoch = qh_stoch
         else:
             a_tilde = jnp.broadcast_to(adv_l_bar[:, :, None], stoch_batch.log_pis.shape)
             safe_frac = jnp.mean(jnp.all(stoch_batch.heads <= 0.0, axis=-1).astype(jnp.float32))
             target_vh = jnp.zeros_like(stoch_batch.heads)
+            target_vh_stoch = jnp.zeros_like(stoch_batch.heads)
 
         obs_k = jtu.tree_map(lambda x: x[:, :-1], stoch_batch.obs_seq)
         det_obs_k = jtu.tree_map(lambda x: x[:, :-1], det_batch.obs_seq)
@@ -429,16 +470,50 @@ class LosDgppoAlgo:
             loss_vl, g_vl = jax.value_and_grad(vl_loss_fn)(vl_st.params)
             vl_st = vl_st.apply_gradients(grads=g_vl)
 
-            # Barrier critic loss Eq. (40)
+            # Barrier critic loss Eq. (40) with domination upper-bound calibration
+            # (computed via 2 sub-chunks + separate det/stoch grad passes so n_env=128 uses < 2.5 GB VRAM)
             if self.use_barrier_critic:
                 mb_det_obs = jtu.tree_map(lambda x: x[idx], det_obs_k)
+                mb_det_heads = det_batch.heads[idx]
                 mb_tvh = target_vh[idx]
+                mb_st_heads = stoch_batch.heads[idx]
+                mb_tvh_st = target_vh_stoch[idx]
 
-                def vh_loss_fn(p):
-                    pred_vh = jax.vmap(jax.vmap(lambda g: vh_st.apply_fn(p, g)))(mb_det_obs)
-                    return jnp.mean(jnp.square(pred_vh - mb_tvh))
+                def _chunked_vh_grad(p, obs_mb, heads_mb, tvh_mb):
+                    b_mb = heads_mb.shape[0]
+                    n_sub = 2 if (b_mb % 2 == 0 and b_mb >= 2) else 1
+                    c_sz = b_mb // n_sub
+                    obs_c = jtu.tree_map(lambda x: x.reshape((n_sub, c_sz) + x.shape[1:]), obs_mb)
+                    heads_c = heads_mb.reshape((n_sub, c_sz) + heads_mb.shape[1:])
+                    tvh_c = tvh_mb.reshape((n_sub, c_sz) + tvh_mb.shape[1:])
 
-                loss_vh, g_vh = jax.value_and_grad(vh_loss_fn)(vh_st.params)
+                    def sub_loss(p_inner, o_s, h_s, t_s):
+                        raw = jax.vmap(jax.vmap(lambda g: vh_st.apply_fn(p_inner, g)))(o_s)
+                        pred = dominate_vh(raw, h_s)
+                        return (
+                            0.95 * jnp.mean(jnp.square(pred - t_s))
+                            + 0.05 * jnp.mean(jnp.square(raw - t_s))
+                        )
+
+                    def acc_body(carry, sub_inp):
+                        l_acc, g_acc = carry
+                        o_s, h_s, t_s = sub_inp
+                        l_s, g_s = jax.value_and_grad(sub_loss)(p, o_s, h_s, t_s)
+                        return (
+                            l_acc + l_s / float(n_sub),
+                            jtu.tree_map(lambda a, b: a + b / float(n_sub), g_acc, g_s),
+                        ), None
+
+                    z_grad = jtu.tree_map(jnp.zeros_like, p)
+                    (l_tot, g_tot), _ = jax.lax.scan(
+                        acc_body, (jnp.asarray(0.0, dtype=jnp.float32), z_grad), (obs_c, heads_c, tvh_c)
+                    )
+                    return l_tot, g_tot
+
+                l_det, g_det = _chunked_vh_grad(vh_st.params, mb_det_obs, mb_det_heads, mb_tvh)
+                l_st, g_st = _chunked_vh_grad(vh_st.params, mb_obs, mb_st_heads, mb_tvh_st)
+                loss_vh = 0.75 * l_det + 0.25 * l_st
+                g_vh = jtu.tree_map(lambda gd, gs: 0.75 * gd + 0.25 * gs, g_det, g_st)
                 vh_st = vh_st.apply_gradients(grads=g_vh)
             else:
                 loss_vh = jnp.asarray(0.0, dtype=jnp.float32)

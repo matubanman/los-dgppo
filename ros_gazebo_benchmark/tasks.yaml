@@ -1,0 +1,60 @@
+# System-Level ROS/Gazebo Benchmark Tasks (No-FAR Pure Mapless Local Control)
+# All worlds come directly from upstream realm_navigation_stack/src/p2os_urdf/world/*.world
+# with 100% unmodified inline SDF obstacle geometry.
+
+tasks:
+  clutter_belt:
+    world_name: clutter
+    title: "Native Clutter Belt (4-Robot Parallel Crossing, 15 Obstacles)"
+    max_seconds: 32.0
+    robots:
+      - start: [-3.2, -0.5, 0.0]
+        target: [-3.4, 13.5, 0.0]
+      - start: [-1.0, -0.5, 0.0]
+        target: [-1.1, 13.5, 0.0]
+      - start: [1.2, -0.5, 0.0]
+        target: [1.3, 13.5, 0.0]
+      - start: [3.2, -0.5, 0.0]
+        target: [3.5, 13.5, 0.0]
+
+  clutter_relay_manual:
+    world_name: clutter
+    title: "Manual Single-Goal Leader + 3 LoS Relays (IoT Relay Mode)"
+    max_seconds: 32.0
+    robots:
+      - start: [0.6, 0.5, 0.0]
+        target: [-1.6, 13.8, 0.0]
+      - start: [-1.8, -0.6, 0.0]
+        target: []
+      - start: [0.4, -1.2, 0.0]
+        target: []
+      - start: [2.4, -0.6, 0.0]
+        target: []
+
+  clutter_larger_nonconvex:
+    world_name: clutter_larger
+    title: "Clutter-Larger Nonconvex L-Wall & Pillar Traversal (54 Primitives)"
+    max_seconds: 38.0
+    robots:
+      - start: [-2.4, 12.8, 0.0]
+        target: [-2.4, 25.8, 0.0]
+      - start: [-0.2, 12.8, 0.0]
+        target: [-0.3, 25.8, 0.0]
+      - start: [1.9, 12.8, 0.0]
+        target: [1.7, 25.8, 0.0]
+      - start: [4.0, 12.8, 0.0]
+        target: [3.6, 28.5, 0.0]
+
+  corner_90deg:
+    world_name: corner
+    title: "90-Deg L-Corner Occlusion Passage (corner.world)"
+    max_seconds: 34.0
+    robots:
+      - start: [4.6, 1.0, 0.0]
+        target: [4.2, 9.8, 0.0]
+      - start: [6.8, 1.0, 0.0]
+        target: [6.6, 9.8, 0.0]
+      - start: [4.6, 2.6, 0.0]
+        target: [4.2, 11.4, 0.0]
+      - start: [6.8, 2.6, 0.0]
+        target: [6.6, 11.4, 0.0]

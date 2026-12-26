@@ -1,0 +1,123 @@
+<launch>
+    <!-- Complete Upstream Bai et al. (2026) System Stack (Headless):
+         Gazebo + 4x Pioneer3AT (3D Velodyne + 2D Hokuyo)
+         + 4x vehicle_simulator/develop_environment (Velodyne filtering, registered scan, terrain analysis, local planner)
+         + 4x far_planner (Dynamic Visibility-Graph Global Planner subscribing /robot_i/goal_point -> publishing /robot_i/way_point)
+         + 4x connectivity_exploration C++ scan_filter & pub_flipped_convexhull -->
+    <arg name="world_name" default="clutter"/>
+    <arg name="gazebo_gui" default="false"/>
+    <arg name="robot_number" default="4"/>
+    <arg name="lambda_prefer" default="0.001"/>
+    <arg name="flip_radius" default="1000"/>
+    <arg name="use_dk" default="false"/>
+    <arg name="enable_mst" default="true"/>
+
+    <param name="env_name" value="$(arg world_name)"/>
+    <param name="robot_number" value="$(arg robot_number)"/>
+    <param name="is_visible_aware_planning" value="false"/>
+
+    <!-- Load exact upstream Bai et al. parameters from connectivity_exploration/launch/run_four_navigation.launch -->
+    <rosparam command="load" file="$(find connectivity_exploration)/param/clutter_env.yaml"/>
+    <param name="lambda_prefer" value="$(arg lambda_prefer)"/>
+    <param name="flip_radius" value="$(arg flip_radius)"/>
+    <param name="use_dk" value="$(arg use_dk)"/>
+    <param name="enable_mst" value="$(arg enable_mst)"/>
+    <param name="control_rate" value="30"/>
+    <param name="step" value="0.05"/>
+    <param name="basic_scaling_factor" value="0.8"/>
+    <param name="leader_scaling_factor" value="1.2"/>
+    <param name="leader_crucial_connectivity_force" value="4.5"/>
+    <param name="leader_crucial_scaling_factor" value="0.99"/>
+    <param name="all_crucial_connectivity_force" value="8"/>
+    <param name="all_crucial_scaling_factor" value="0.0"/>
+    <param name="d_los_min" value="0.1"/>
+    <param name="d_los_max" value="1.2"/>
+    <param name="target_tolerance" value="1.2"/>
+    <param name="print_edge_weight" value="false"/>
+
+    <!-- Spawn Gazebo world and 4 Pioneer3AT robots (with 3D Velodyne + 2D Hokuyo) -->
+    <include file="$(find p2os_urdf)/launch/run_four.launch">
+        <arg name="world_name" value="$(arg world_name)"/>
+        <arg name="gazebo_gui" value="$(arg gazebo_gui)"/>
+    </include>
+
+    <!-- Static TF map -> odom (exact match to vehicle_simulator/launch/four_robot.launch) -->
+    <node pkg="tf2_ros" type="static_transform_publisher" name="static_tf_pub_map_to_odom" args="0 0 0 0 0 0 map odom" />
+
+    <!-- Robot 1..4 Full Upstream Autonomy + FAR Planner + PVR Perception -->
+    <include file="$(find vehicle_simulator)/launch/develop_environment.launch">
+        <arg name="name_space" value="robot_1"/>
+        <arg name="vehicleX" value="0"/>
+        <arg name="vehicleY" value="0"/>
+    </include>
+    <include file="$(find far_planner)/launch/far_planner.launch">
+        <arg name="name_space" value="robot_1"/>
+        <arg name="output" value="log"/>
+        <arg name="start_rviz" value="false"/>
+    </include>
+    <group ns="/robot_1">
+        <node pkg="connectivity_exploration" type="scan_filter" name="scan_filter">
+            <param name="namespace" value="robot_1"/>
+        </node>
+        <node pkg="connectivity_exploration" type="pub_flipped_convexhull" name="pub_flipped_convexhull">
+            <param name="namespace" value="robot_1"/>
+        </node>
+    </group>
+
+    <include file="$(find vehicle_simulator)/launch/develop_environment.launch">
+        <arg name="name_space" value="robot_2"/>
+        <arg name="vehicleX" value="0"/>
+        <arg name="vehicleY" value="0"/>
+    </include>
+    <include file="$(find far_planner)/launch/far_planner.launch">
+        <arg name="name_space" value="robot_2"/>
+        <arg name="output" value="log"/>
+        <arg name="start_rviz" value="false"/>
+    </include>
+    <group ns="/robot_2">
+        <node pkg="connectivity_exploration" type="scan_filter" name="scan_filter">
+            <param name="namespace" value="robot_2"/>
+        </node>
+        <node pkg="connectivity_exploration" type="pub_flipped_convexhull" name="pub_flipped_convexhull">
+            <param name="namespace" value="robot_2"/>
+        </node>
+    </group>
+
+    <include file="$(find vehicle_simulator)/launch/develop_environment.launch">
+        <arg name="name_space" value="robot_3"/>
+        <arg name="vehicleX" value="0"/>
+        <arg name="vehicleY" value="0"/>
+    </include>
+    <include file="$(find far_planner)/launch/far_planner.launch">
+        <arg name="name_space" value="robot_3"/>
+        <arg name="output" value="log"/>
+        <arg name="start_rviz" value="false"/>
+    </include>
+    <group ns="/robot_3">
+        <node pkg="connectivity_exploration" type="scan_filter" name="scan_filter">
+            <param name="namespace" value="robot_3"/>
+        </node>
+        <node pkg="connectivity_exploration" type="pub_flipped_convexhull" name="pub_flipped_convexhull">
+            <param name="namespace" value="robot_3"/>
+        </node>
+    </group>
+
+    <include file="$(find vehicle_simulator)/launch/develop_environment.launch">
+        <arg name="name_space" value="robot_4"/>
+        <arg name="vehicleX" value="0"/>
+        <arg name="vehicleY" value="0"/>
+    </include>
+    <include file="$(find far_planner)/launch/far_planner.launch">
+        <arg name="name_space" value="robot_4"/>
+        <arg name="output" value="log"/>
+        <arg name="start_rviz" value="false"/>
+    </include>
+    <group ns="/robot_4">
+        <node pkg="connectivity_exploration" type="scan_filter" name="scan_filter">
+            <param name="namespace" value="robot_4"/>
+        </node>
+        <node pkg="connectivity_exploration" type="pub_flipped_convexhull" name="pub_flipped_convexhull">
+            <param name="namespace" value="robot_4"/>
+        </node>
+    </group>
+</launch>

@@ -1,0 +1,94 @@
+# Aligned 4-Robot Multi-Goal ROS/Gazebo System-Level Benchmark Tasks
+# 100% PURE UNMODIFIED UPSTREAM OPEN-SOURCE Gazebo .world files from realm_navigation_stack/src/p2os_urdf/world/
+# (zero self-built or reconstructed models; larger_garage.world is Fig. 1(b) of Bai et al. 2026).
+
+tasks:
+  clutter_belt:
+    world_name: clutter
+    title: "G1: Mixed-Obstacle Belt (clutter.world, 15 Upstream Boxes & Cylinders)"
+    title_zh: "G1：混合散落障碍带（clutter.world，上游开源 15 个方柱/圆柱）"
+    max_seconds: 52.0
+    robots:
+      - start: [-2.7, -0.5, 0.0]
+        target: [-2.7, 14.2, 0.0]
+      - start: [-0.9, -0.5, 0.0]
+        target: [-0.9, 14.2, 0.0]
+      - start: [0.9, -0.5, 0.0]
+        target: [0.9, 14.2, 0.0]
+      - start: [2.7, -0.5, 0.0]
+        target: [2.7, 14.2, 0.0]
+
+  corner_90deg:
+    world_name: corner
+    title: "G2: 90-Deg Nonconvex Thick-Wall Corner (corner.world)"
+    title_zh: "G2：90° 厚墙非凸拐角（corner.world，上游开源场景）"
+    max_seconds: 52.0
+    robots:
+      - start: [4.5, 1.0, 0.0]
+        target: [4.2, 9.8, 0.0]
+      - start: [6.3, 1.0, 0.0]
+        target: [6.0, 9.8, 0.0]
+      - start: [4.5, 2.6, 0.0]
+        target: [4.2, 11.4, 0.0]
+      - start: [6.3, 2.6, 0.0]
+        target: [6.0, 11.4, 0.0]
+
+  clutter_larger_corridor:
+    world_name: clutter_larger
+    title: "G3: Multi-Cluster Pillar & V-Wall Passage (clutter_larger.world, 54 Primitives)"
+    title_zh: "G3：多簇柱群与 V 型非凸墙走廊（clutter_larger.world，上游开源 54 几何体）"
+    max_seconds: 52.0
+    robots:
+      - start: [-2.8, 16.0, 0.0]
+        target: [-3.0, 30.8, 0.0]
+      - start: [-0.8, 16.0, 0.0]
+        target: [-1.0, 30.8, 0.0]
+      - start: [-2.8, 17.6, 0.0]
+        target: [-3.0, 32.4, 0.0]
+      - start: [-0.8, 17.6, 0.0]
+        target: [-1.0, 32.4, 0.0]
+
+  larger_garage_bay:
+    world_name: larger_garage
+    title: "G4: Garage Bay Corridor (larger_garage.world, Bai et al. 2026 Fig. 1b, 84 Walls)"
+    title_zh: "G4：大型车库隔间走廊（larger_garage.world，Bai 2026 论文 Fig. 1b 原图）"
+    max_seconds: 52.0
+    robots:
+      - start: [-5.4, 10.2, 0.0]
+        target: [-5.0, 16.8, 0.0]
+      - start: [-3.4, 10.2, 0.0]
+        target: [-3.0, 16.8, 0.0]
+      - start: [-5.4, 11.8, 0.0]
+        target: [-5.0, 18.6, 0.0]
+      - start: [-3.4, 11.8, 0.0]
+        target: [-3.0, 18.6, 0.0]
+
+  map4_baffle:
+    world_name: map4
+    title: "G5: Indoor L-Baffle Corridor (map4.world, 26 Upstream Wall Segments)"
+    title_zh: "G5：室内 L 型折返挡墙走廊（map4.world，上游开源 26 段墙体）"
+    max_seconds: 52.0
+    robots:
+      - start: [0.4, -0.8, 0.0]
+        target: [0.4, 7.2, 0.0]
+      - start: [2.2, -0.8, 0.0]
+        target: [2.2, 7.2, 0.0]
+      - start: [0.6, 0.8, 0.0]
+        target: [0.6, 8.8, 0.0]
+      - start: [2.4, 0.8, 0.0]
+        target: [2.4, 8.8, 0.0]
+
+  map4_longrange_diag:
+    world_name: map4
+    title: "G6: Long-Range Multi-Room Diagonal (map4.world, Bottom-Left to Top-Right, ~60m)"
+    title_zh: "G6：跨全图多房间对角长程导航（map4.world，左下角至右上角，约 60m）"
+    max_seconds: 105.0
+    robots:
+      - start: [-16.5, -25.0, 0.0]
+        target: [13.5, 23.0, 0.0]
+      - start: [-14.5, -25.0, 0.0]
+        target: [15.5, 23.0, 0.0]
+      - start: [-16.5, -23.0, 0.0]
+        target: [13.5, 25.0, 0.0]
+      - start: [-14.5, -23.0, 0.0]
+        target: [15.5, 25.0, 0.0]

@@ -1,0 +1,76 @@
+<launch>
+    <!-- Headless Gazebo + 4 Pioneer3AT (2D Hokuyo laser_scan) + Bai et al. C++ scan_filter & pub_flipped_convexhull -->
+    <arg name="world_name" default="clutter"/>
+    <arg name="gazebo_gui" default="false"/>
+    <arg name="robot_number" default="4"/>
+    <arg name="lambda_prefer" default="0.001"/>
+    <arg name="flip_radius" default="1000"/>
+    <arg name="use_dk" default="false"/>
+    <arg name="enable_mst" default="true"/>
+
+    <param name="env_name" value="$(arg world_name)"/>
+    <param name="robot_number" value="$(arg robot_number)"/>
+    <param name="is_visible_aware_planning" value="false"/>
+
+    <!-- Load exact upstream Bai et al. parameters from connectivity_exploration -->
+    <rosparam command="load" file="$(find connectivity_exploration)/param/clutter_env.yaml"/>
+    <param name="lambda_prefer" value="$(arg lambda_prefer)"/>
+    <param name="flip_radius" value="$(arg flip_radius)"/>
+    <param name="use_dk" value="$(arg use_dk)"/>
+    <param name="enable_mst" value="$(arg enable_mst)"/>
+    <param name="control_rate" value="30"/>
+    <param name="step" value="0.05"/>
+    <param name="basic_scaling_factor" value="0.8"/>
+    <param name="leader_scaling_factor" value="1.2"/>
+    <param name="leader_crucial_connectivity_force" value="4.5"/>
+    <param name="leader_crucial_scaling_factor" value="0.99"/>
+    <param name="all_crucial_connectivity_force" value="8"/>
+    <param name="all_crucial_scaling_factor" value="0.0"/>
+    <param name="d_los_min" value="0.1"/>
+    <param name="d_los_max" value="1.2"/>
+    <param name="target_tolerance" value="1.2"/>
+    <param name="print_edge_weight" value="false"/>
+
+    <!-- Spawn Gazebo world and 4 Pioneer3AT robots (no far_planner, no rviz) -->
+    <include file="$(find p2os_urdf)/launch/run_four.launch">
+        <arg name="world_name" value="$(arg world_name)"/>
+        <arg name="gazebo_gui" value="$(arg gazebo_gui)"/>
+    </include>
+
+    <!-- Bai et al. upstream C++ laser filter & spherical-flipping convex hull nodes -->
+    <group ns="/robot_1">
+        <node pkg="connectivity_exploration" type="scan_filter" name="scan_filter">
+            <param name="namespace" value="robot_1"/>
+        </node>
+        <node pkg="connectivity_exploration" type="pub_flipped_convexhull" name="pub_flipped_convexhull">
+            <param name="namespace" value="robot_1"/>
+        </node>
+    </group>
+
+    <group ns="/robot_2">
+        <node pkg="connectivity_exploration" type="scan_filter" name="scan_filter">
+            <param name="namespace" value="robot_2"/>
+        </node>
+        <node pkg="connectivity_exploration" type="pub_flipped_convexhull" name="pub_flipped_convexhull">
+            <param name="namespace" value="robot_2"/>
+        </node>
+    </group>
+
+    <group ns="/robot_3">
+        <node pkg="connectivity_exploration" type="scan_filter" name="scan_filter">
+            <param name="namespace" value="robot_3"/>
+        </node>
+        <node pkg="connectivity_exploration" type="pub_flipped_convexhull" name="pub_flipped_convexhull">
+            <param name="namespace" value="robot_3"/>
+        </node>
+    </group>
+
+    <group ns="/robot_4">
+        <node pkg="connectivity_exploration" type="scan_filter" name="scan_filter">
+            <param name="namespace" value="robot_4"/>
+        </node>
+        <node pkg="connectivity_exploration" type="pub_flipped_convexhull" name="pub_flipped_convexhull">
+            <param name="namespace" value="robot_4"/>
+        </node>
+    </group>
+</launch>

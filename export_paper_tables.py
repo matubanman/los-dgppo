@@ -1,11 +1,13 @@
-"""Aggregate evaluation JSONs and export Paper Table I, Table II, and Scale-Up tables.
+"""Aggregate evaluation JSONs and export focused Paper Tables I, II, and III.
 
-Outputs written to results/paper_tables/ (by default):
-  - paper_tables_summary.md  (live Markdown dashboard + all 3 tables)
-  - table1_main.tex          (IEEE booktabs LaTeX for Paper Table I)
-  - table2_ablation.tex      (IEEE booktabs LaTeX for Paper Table II)
-  - table3_scaleup.tex       (IEEE booktabs LaTeX for Zero-Shot Scale-Up N=4..128)
-  - all_metrics.csv          (flat CSV of every evaluated seed & scenario)
+Restructured into three single-focus experimental tables:
+  - Table I   (table1_main.tex):     Side-by-side main baseline comparison across Random Clutter,
+                                     Narrow Doorway, and Nonconvex L-Corridor (N=4, 5 rows).
+  - Table II  (table2_ablation.tex): Targeted component ablation split by each module's target
+                                     physical challenge: Part A (Nonconvex L-Corridor, N=4) and
+                                     Part B (Multi-Hop Clutter, N=16 & N=32).
+  - Table III (table3_scaleup.tex):  Multi-method Zero-Shot Scale-Up comparison (N = 4 -> 16, 32, 64, 128)
+                                     comparing GNN-PPO-Penalty, w/o LoS Buffer Cost, and LoS-DGPPO (ours).
 """
 
 from __future__ import annotations
@@ -26,27 +28,31 @@ TABLE1_SCENARIOS = [
 ]
 
 TABLE1_METHODS = [
-    ("vanilla_dgppo", "Vanilla DGPPO [7]", r"Vanilla DGPPO \cite{zhang2025dgppo}"),
-    ("gnn_ppo_penalty", "GNN-PPO-Penalty [2]", r"GNN-PPO-Penalty \cite{choi2026safe}"),
-    ("mappo_lagrangian", "MAPPO-Lagrangian [2]", r"MAPPO-Lagrangian \cite{choi2026safe}"),
-    ("reactive_cbf_qp", "Reactive LoS-CBF-QP [8]", r"Reactive LoS-CBF-QP \cite{sa2026graph}"),
-    ("los_dgppo", "LOS-DGPPO (ours)", r"\textbf{LOS-DGPPO (ours)}"),
+    ("vanilla_dgppo", "Vanilla DGPPO [2]", r"Vanilla DGPPO \cite{zhang2025dgppo}"),
+    ("dec_cbf_qp", "DecCBF-QP+LoS", "DecCBF-QP+LoS"),
+    ("gnn_ppo_penalty", "GNN-PPO-Penalty [4]", r"GNN-PPO-Penalty \cite{choi2026safe}"),
+    ("los_dgppo", "LoS-DGPPO (ours)", r"\textbf{\textsc{LoS-DGPPO} (ours)}"),
 ]
 
-TABLE2_SCENARIOS = [
-    ("LCorridor", "Nonconvex L-Corridor"),
-    ("RandomClutter", "Random Clutter"),
-]
-
-TABLE2_VARIANTS = [
-    ("los_dgppo", "LOS-DGPPO (full)", r"\textbf{LOS-DGPPO (full)}"),
+TABLE2A_VARIANTS = [
+    ("los_dgppo", "LoS-DGPPO (full)", r"\textbf{\textsc{LoS-DGPPO} (full)}"),
     ("w_o_los_dgcbf", "w/o LoS-DGCBF (h^(3:4))", r"w/o LoS-DGCBF ($h_i^{(3:4)}$)"),
-    ("w_o_los_cost", "w/o Cooperative Cost l_LoS", r"w/o Cooperative Cost $l_{\mathrm{LoS}}$"),
     ("w_o_occlusion_head", "w/o Occlusion Head h^(4) (Range-Only)", r"w/o Occlusion Head $h_i^{(4)}$ (Range-Only)"),
-    ("w_o_role_cutoff", "w/o Role Cutoff & Occluder Edge", r"w/o Role Cutoff \& Occluder Edge"),
+    ("w_o_role_cutoff", "w/o Tree Weighting & Occlusion Edge", r"w/o Tree Weighting \& Occlusion Edge"),
+]
+
+TABLE2B_VARIANTS = [
+    ("los_dgppo", "LoS-DGPPO (full)", r"\textbf{\textsc{LoS-DGPPO} (full)}"),
+    ("w_o_los_cost", "w/o LoS Buffer Cost l_LoS", r"w/o LoS Buffer Cost $l_{\mathrm{LoS}}$"),
+    ("w_o_role_cutoff", "w/o Tree Weighting & Occlusion Edge", r"w/o Tree Weighting \& Occlusion Edge"),
 ]
 
 SCALEUP_SIZES = [4, 16, 32, 64, 128]
+SCALEUP_METHODS = [
+    ("gnn_ppo_penalty", "GNN-PPO-Penalty [4]", r"GNN-PPO-Penalty \cite{choi2026safe}"),
+    ("w_o_los_cost", "w/o LoS Buffer Cost l_LoS", r"w/o LoS Buffer Cost $l_{\mathrm{LoS}}$"),
+    ("los_dgppo", "LoS-DGPPO (ours)", r"\textbf{\textsc{LoS-DGPPO} (ours)}"),
+]
 
 METRICS_SPEC = [
     ("safety_pct", "Safety (%)", True, 1),
@@ -57,18 +63,14 @@ METRICS_SPEC = [
 
 
 def load_eval_records(eval_dir: Path) -> list[dict]:
-    """Load all evaluation JSON records from results/eval_json/."""
     records = []
     if not eval_dir.exists():
         return records
-
     for path in sorted(eval_dir.glob("*.json")):
         try:
             data = json.loads(path.read_text())
         except Exception:
             continue
-
-        # Filename convention: {scenario}__{variant}__n{N}__s{seed}.json
         parts = path.stem.split("__")
         if len(parts) == 4 and parts[2].startswith("n") and parts[3].startswith("s"):
             sc, var = parts[0], parts[1]
@@ -79,7 +81,8 @@ def load_eval_records(eval_dir: Path) -> list[dict]:
             var = data.get("variant", "unknown")
             n_ag = int(data.get("num_agents", 4))
             seed = int(data.get("train_seed", 0))
-
+        if var == "dec_cbf_qp" and data.get("variant") != "dec_cbf_qp":
+            raise ValueError(f"{path}: expected a DecCBF-QP+LoS evaluation, not a renamed historical result")
         rec = dict(data)
         rec["scenario_key"] = sc
         rec["variant_key"] = var
@@ -103,7 +106,7 @@ def _fmt_md(st: Optional[tuple[float, float, int]], decimals: int, bold: bool = 
     if st is None:
         return "–"
     mean, std, n = st
-    s = f"{mean:.{decimals}f} ± {std:.{decimals}f}" if n >= 2 else f"{mean:.{decimals}f} *(n=1)*"
+    s = f"{mean:.{decimals}f} ± {std:.{decimals}f}" if n >= 2 else f"{mean:.{decimals}f}"
     return f"**{s}**" if bold else s
 
 
@@ -115,11 +118,26 @@ def _fmt_tex(st: Optional[tuple[float, float, int]], decimals: int, bold: bool =
     return f"\\textbf{{{s}}}" if bold else s
 
 
-def _best_row_indices(row_stats: list[dict[str, Optional[tuple[float, float, int]]]]) -> dict[str, set[int]]:
-    """Determine best row index(es) per metric column for bolding."""
+def _get_stats_map(records: list[dict], scenario: str, variant: str, num_agents: int,
+                   extra_keys: tuple[str, ...] = ()) -> tuple[int, dict]:
+    matched = [
+        r for r in records
+        if r["scenario_key"] == scenario and r["variant_key"] == variant and r["num_agents"] == num_agents
+    ]
+    by_seed = {r["seed"]: r for r in matched}
+    recs = [by_seed[s] for s in sorted(by_seed)]
+    st_map = {}
+    all_keys = [m[0] for m in METRICS_SPEC] + list(extra_keys)
+    for k in all_keys:
+        vals = [float(r[k]) for r in recs if k in r]
+        st_map[k] = _stats(vals)
+    return len(recs), st_map
+
+
+def _best_indices(stats_list: list[dict], spec: list[tuple[str, bool]]) -> dict[str, set[int]]:
     best: dict[str, set[int]] = {}
-    for m_key, _, higher_better, _ in METRICS_SPEC:
-        present = [(idx, rs[m_key][0]) for idx, rs in enumerate(row_stats) if rs.get(m_key) is not None]
+    for m_key, higher_better in spec:
+        present = [(idx, rs[m_key][0]) for idx, rs in enumerate(stats_list) if rs.get(m_key) is not None]
         if len(present) < 2:
             best[m_key] = set()
             continue
@@ -128,153 +146,12 @@ def _best_row_indices(row_stats: list[dict[str, Optional[tuple[float, float, int
     return best
 
 
-def _collect_scenario_rows(records: list[dict], scenario: str,
-                           row_defs: list[tuple[str, str, str]], num_agents: int = 4):
-    rows = []
-    for var_key, md_label, tex_label in row_defs:
-        matched = [
-            r for r in records
-            if r["scenario_key"] == scenario and r["variant_key"] == var_key and r["num_agents"] == num_agents
-        ]
-        # Deduplicate by seed (keep latest)
-        by_seed = {r["seed"]: r for r in matched}
-        recs = [by_seed[s] for s in sorted(by_seed)]
-        st_map = {}
-        for m_key, _, _, _ in METRICS_SPEC:
-            vals = [float(r[m_key]) for r in recs if m_key in r]
-            st_map[m_key] = _stats(vals)
-        rows.append(dict(
-            var_key=var_key,
-            md_label=md_label,
-            tex_label=tex_label,
-            n_seeds=len(recs),
-            stats=st_map,
-        ))
-    return rows
-
-
-def _collect_macro_average_rows(records: list[dict], scenarios: list[tuple[str, str]],
-                                row_defs: list[tuple[str, str, str]], num_agents: int = 4):
-    """Macro-average across scenarios per seed (only seeds present across all listed scenarios,
-    falling back to pooling scenario means if partial)."""
-    rows = []
-    sc_keys = [s for s, _ in scenarios]
-    for var_key, md_label, tex_label in row_defs:
-        by_sc_seed: dict[str, dict[int, dict]] = {s: {} for s in sc_keys}
-        all_seeds = set()
-        for r in records:
-            if r["scenario_key"] in by_sc_seed and r["variant_key"] == var_key and r["num_agents"] == num_agents:
-                by_sc_seed[r["scenario_key"]][r["seed"]] = r
-                all_seeds.add(r["seed"])
-
-        complete_seeds = sorted(s for s in all_seeds if all(s in by_sc_seed[sc] for sc in sc_keys))
-        st_map = {}
-        for m_key, _, _, _ in METRICS_SPEC:
-            if complete_seeds:
-                seed_means = [
-                    float(np.mean([float(by_sc_seed[sc][s][m_key]) for sc in sc_keys]))
-                    for s in complete_seeds
-                ]
-                st_map[m_key] = _stats(seed_means)
-            else:
-                st_map[m_key] = None
-        rows.append(dict(
-            var_key=var_key,
-            md_label=md_label,
-            tex_label=tex_label,
-            n_seeds=len(complete_seeds),
-            stats=st_map,
-        ))
-    return rows
-
-
-def _render_md_block(title: str, rows: list[dict]) -> list[str]:
-    best = _best_row_indices([r["stats"] for r in rows])
-    lines = [
-        f"### {title}",
-        "",
-        "| Method / Variant | Seeds | Safety (%) ↑ | LoS (%) ↑ | Safe-LoS Reach (%) ↑ | Task Cost ↓ |",
-        "| :--- | :---: | :---: | :---: | :---: | :---: |",
-    ]
-    for idx, r in enumerate(rows):
-        cells = [
-            _fmt_md(r["stats"][m_key], dec, bold=(idx in best[m_key]))
-            for m_key, _, _, dec in METRICS_SPEC
-        ]
-        lines.append(f"| {r['md_label']} | {r['n_seeds']} | " + " | ".join(cells) + " |")
-    lines.append("")
-    return lines
-
-
-def _render_tex_table(caption: str, label: str, first_col_header: str,
-                      sections: list[tuple[str, list[dict]]]) -> str:
-    lines = [
-        r"\begin{table*}[t]",
-        r"\centering",
-        f"\\caption{{{caption}}}",
-        f"\\label{{{label}}}",
-        r"\begin{tabular}{lcccc}",
-        r"\toprule",
-        f"{first_col_header} & Safety (\\%) $\\uparrow$ & LoS (\\%) $\\uparrow$ & Safe-LoS Reach (\\%) $\\uparrow$ & Task Cost $\\downarrow$ \\\\",
-        r"\midrule",
-    ]
-    for sec_idx, (sec_title, rows) in enumerate(sections):
-        if sec_title:
-            lines.append(f"\\multicolumn{{5}}{{l}}{{\\textit{{{sec_title}}}}} \\\\")
-        best = _best_row_indices([r["stats"] for r in rows])
-        for idx, r in enumerate(rows):
-            cells = [
-                _fmt_tex(r["stats"][m_key], dec, bold=(idx in best[m_key]))
-                for m_key, _, _, dec in METRICS_SPEC
-            ]
-            lines.append(f"{r['tex_label']} & " + " & ".join(cells) + r" \\")
-        if sec_idx < len(sections) - 1:
-            lines.append(r"\midrule")
-    lines.extend([
-        r"\bottomrule",
-        r"\end{tabular}",
-        r"\end{table*}",
-        "",
-    ])
-    return "\n".join(lines)
-
-
-def _collect_scaleup_rows(records: list[dict]):
-    rows = []
-    for n_ag in SCALEUP_SIZES:
-        sc_target = "RandomClutter" if n_ag == 4 else "ScaleUp"
-        matched = [
-            r for r in records
-            if r["scenario_key"] == sc_target and r["variant_key"] == "los_dgppo" and r["num_agents"] == n_ag
-        ]
-        by_seed = {r["seed"]: r for r in matched}
-        recs = [by_seed[s] for s in sorted(by_seed)]
-        st_map = {}
-        for m_key, _, _, _ in METRICS_SPEC:
-            vals = [float(r[m_key]) for r in recs if m_key in r]
-            st_map[m_key] = _stats(vals)
-        for extra_key in ("agent_safety_pct", "los_step_pct", "agent_reach_pct"):
-            vals = [float(r[extra_key]) for r in recs if extra_key in r]
-            st_map[extra_key] = _stats(vals)
-        lat_vals = [float(r["per_robot_inference_ms"]) for r in recs if "per_robot_inference_ms" in r]
-        step_lat_vals = [float(r["step_inference_ms"]) for r in recs if "step_inference_ms" in r]
-        rows.append(dict(
-            num_agents=n_ag,
-            scenario=sc_target,
-            n_seeds=len(recs),
-            stats=st_map,
-            per_robot_ms=_stats(lat_vals),
-            step_ms=_stats(step_lat_vals),
-        ))
-    return rows
-
-
 def export_all(eval_dir: Path = Path("results/eval_json"),
                out_dir: Path = Path("results/paper_tables")) -> dict[str, Path]:
     out_dir.mkdir(parents=True, exist_ok=True)
-    records = load_eval_records(eval_dir)
+    records = [r for r in load_eval_records(eval_dir) if r["variant_key"] != "mappo_lagrangian"]
 
-    # 1. Flat CSV export
+    # 1. Flat CSV
     csv_path = out_dir / "all_metrics.csv"
     csv_fields = [
         "scenario_key", "variant_key", "num_agents", "seed", "episodes",
@@ -289,121 +166,226 @@ def export_all(eval_dir: Path = Path("results/eval_json"),
         for r in sorted(records, key=lambda x: (x["scenario_key"], x["num_agents"], x["variant_key"], x["seed"])):
             writer.writerow(r)
 
-    # 2. Table I (per-scenario + macro-average)
-    t1_sections = []
-    for sc_key, sc_title in TABLE1_SCENARIOS:
-        t1_sections.append((f"Scenario: {sc_title} ($N=4$)", _collect_scenario_rows(records, sc_key, TABLE1_METHODS, 4)))
-    t1_macro = _collect_macro_average_rows(records, TABLE1_SCENARIOS, TABLE1_METHODS, 4)
-    t1_sections_with_avg = t1_sections + [("Macro-Average Across All Three Scenarios", t1_macro)]
+    # 2. Table I: Compact horizontal 3-scenario main comparison (N=4)
+    t1_data = {sc: [] for sc, _ in TABLE1_SCENARIOS}
+    for sc, _ in TABLE1_SCENARIOS:
+        for var_key, md_lab, tex_lab in TABLE1_METHODS:
+            n_s, stm = _get_stats_map(records, sc, var_key, 4)
+            t1_data[sc].append(dict(var_key=var_key, md_label=md_lab, tex_label=tex_lab, n_seeds=n_s, stats=stm))
+    t1_best = {
+        sc: _best_indices([x["stats"] for x in t1_data[sc]], [(k, hb) for k, _, hb, _ in METRICS_SPEC])
+        for sc, _ in TABLE1_SCENARIOS
+    }
 
-    t1_tex = _render_tex_table(
-        caption="Main Comparative Results Across Cluttered LiDAR-LoS Scenarios (Mean $\\pm$ Std Over Five Seeds).",
-        label="tab:main_comparison",
-        first_col_header="Method",
-        sections=t1_sections_with_avg,
-    )
-    t1_path = out_dir / "table1_main.tex"
-    t1_path.write_text(t1_tex)
-
-    # 3. Table II (L-Corridor + Random Clutter + macro-average)
-    t2_sections = []
-    for sc_key, sc_title in TABLE2_SCENARIOS:
-        t2_sections.append((f"Benchmark: {sc_title} ($N=4$)", _collect_scenario_rows(records, sc_key, TABLE2_VARIANTS, 4)))
-    t2_macro = _collect_macro_average_rows(records, TABLE2_SCENARIOS, TABLE2_VARIANTS, 4)
-    t2_sections_with_avg = t2_sections + [("Macro-Average (L-Corridor \\& Random Clutter)", t2_macro)]
-
-    t2_tex = _render_tex_table(
-        caption="Ablation Study on the Nonconvex L-Corridor and Random Clutter Benchmarks (Mean $\\pm$ Std Over Five Seeds).",
-        label="tab:ablation",
-        first_col_header="Variant",
-        sections=t2_sections_with_avg,
-    )
-    t2_path = out_dir / "table2_ablation.tex"
-    t2_path.write_text(t2_tex)
-
-    # 4. Table III: Zero-Shot Scale-Up (N = 4 -> 16, 32, 64, 128)
-    scale_rows = _collect_scaleup_rows(records)
-    t3_lines = [
-        r"\begin{table*}[t]",
+    t1_tex_lines = [
+        r"\begin{table*}[!t]",
         r"\centering",
-        r"\caption{Zero-Shot Team-Size Scale-Up of LOS-DGPPO Trained Only on $N=4$ Robots.}",
-        r"\label{tab:scaleup}",
-        r"\begin{tabular}{lccccccc}",
+        r"\caption{Main Comparative Results Across Three Navigation Scenarios ($N=4$, $256$ Test Episodes per Scenario).}",
+        r"\label{tab:results}",
+        r"\resizebox{\textwidth}{!}{%",
+        r"\begin{tabular}{@{}l cccc cccc cccc@{}}",
         r"\toprule",
-        r"Team Size $N$ & Agent Safety (\%) $\uparrow$ & Step LoS (\%) $\uparrow$ & Agent Reach (\%) $\uparrow$ & Team Safety (\%) $\uparrow$ & All-Time LoS (\%) $\uparrow$ & Task Cost $\downarrow$ & Time/Robot (ms) \\",
+        r"& \multicolumn{4}{c}{\textbf{Dense Random Clutter ($N=4$)}} & \multicolumn{4}{c}{\textbf{Narrow Doorway ($N=4$)}} & \multicolumn{4}{c}{\textbf{Nonconvex L-Corridor ($N=4$)}} \\",
+        r"\cmidrule(lr){2-5}\cmidrule(lr){6-9}\cmidrule(lr){10-13}",
+        r"Method & Safe$\uparrow$ & LoS$\uparrow$ & Reach$_{\mathrm{SL}}\uparrow$ & Cost$\downarrow$ & Safe$\uparrow$ & LoS$\uparrow$ & Reach$_{\mathrm{SL}}\uparrow$ & Cost$\downarrow$ & Safe$\uparrow$ & LoS$\uparrow$ & Reach$_{\mathrm{SL}}\uparrow$ & Cost$\downarrow$ \\",
         r"\midrule",
     ]
-    for sr in scale_rows:
-        tag = f"$N={sr['num_agents']}$" + (" (train)" if sr["num_agents"] == 4 else " (zero-shot)")
-        ag_s = _fmt_tex(sr["stats"].get("agent_safety_pct"), 1)
-        st_l = _fmt_tex(sr["stats"].get("los_step_pct"), 1)
-        ag_r = _fmt_tex(sr["stats"].get("agent_reach_pct"), 1)
-        tm_s = _fmt_tex(sr["stats"]["safety_pct"], 1)
-        tm_l = _fmt_tex(sr["stats"]["los_pct"], 1)
-        tc = _fmt_tex(sr["stats"]["task_cost"], 2)
-        lat_str = _fmt_tex(sr["per_robot_ms"], 3)
-        t3_lines.append(f"{tag} & {ag_s} & {st_l} & {ag_r} & {tm_s} & {tm_l} & {tc} & {lat_str} \\\\")
-    t3_lines.extend([r"\bottomrule", r"\end{tabular}", r"\end{table*}", ""])
-    t3_path = out_dir / "table3_scaleup.tex"
-    t3_path.write_text("\n".join(t3_lines))
+    for r_idx, (_, _, tex_lab) in enumerate(TABLE1_METHODS):
+        if r_idx == len(TABLE1_METHODS) - 1:
+            t1_tex_lines.append(r"\midrule")
+        row_cells = []
+        for sc, _ in TABLE1_SCENARIOS:
+            stm = t1_data[sc][r_idx]["stats"]
+            for m_key, _, _, dec in METRICS_SPEC:
+                row_cells.append(_fmt_tex(stm[m_key], dec, bold=(r_idx in t1_best[sc][m_key])))
+        t1_tex_lines.append(f"{tex_lab} & " + " & ".join(row_cells) + r" \\")
+    t1_tex_lines.extend([r"\bottomrule", r"\end{tabular}%", r"}", r"\end{table*}", ""])
+    t1_path = out_dir / "table1_main.tex"
+    t1_path.write_text("\n".join(t1_tex_lines))
 
-    # 5. Live Markdown summary
+    # 3. Table II: Targeted Component Ablation (Part A: L-Corridor N=4; Part B: Multi-Hop Clutter N=16 & N=32)
+    t2a_rows = []
+    for var_key, md_lab, tex_lab in TABLE2A_VARIANTS:
+        n_s, stm = _get_stats_map(records, "LCorridor", var_key, 4)
+        t2a_rows.append(dict(var_key=var_key, md_label=md_lab, tex_label=tex_lab, n_seeds=n_s, stats=stm))
+    t2a_best = _best_indices([x["stats"] for x in t2a_rows], [(k, hb) for k, _, hb, _ in METRICS_SPEC])
+
+    t2b_rows = {16: [], 32: []}
+    for n_ag in (16, 32):
+        for var_key, md_lab, tex_lab in TABLE2B_VARIANTS:
+            n_s, stm = _get_stats_map(records, "ScaleUp", var_key, n_ag, extra_keys=("agent_reach_pct",))
+            t2b_rows[n_ag].append(dict(var_key=var_key, md_label=md_lab, tex_label=tex_lab, n_seeds=n_s, stats=stm))
+    t2b_spec = [("safety_pct", True), ("los_pct", True), ("safe_los_reach_pct", True), ("agent_reach_pct", True), ("task_cost", False)]
+    t2b_best = {n_ag: _best_indices([x["stats"] for x in t2b_rows[n_ag]], t2b_spec) for n_ag in (16, 32)}
+
+    t2_tex_lines = [
+        r"\begin{table}[!t]",
+        r"\centering",
+        r"\caption{Targeted Component Ablation Study Matched to Each Module's Target Geometric or Topological Challenge.}",
+        r"\label{tab:ablation}",
+        r"\resizebox{\columnwidth}{!}{%",
+        r"\begin{tabular}{@{}lcccc@{}}",
+        r"\toprule",
+        r"\multicolumn{5}{@{}l}{\textit{Part A: Nonconvex Visibility \& Barrier Certification (\textbf{L-Corridor}, $N=4$)}} \\",
+        r"\midrule",
+        r"Variant & Safety (\%) $\uparrow$ & LoS (\%) $\uparrow$ & Safe-LoS Reach (\%) $\uparrow$ & Task Cost $\downarrow$ \\",
+        r"\midrule",
+    ]
+    for idx, r in enumerate(t2a_rows):
+        cells = [_fmt_tex(r["stats"][k], dec, bold=(idx in t2a_best[k])) for k, _, _, dec in METRICS_SPEC]
+        t2_tex_lines.append(f"{r['tex_label']} & " + " & ".join(cells) + r" \\")
+    t2_tex_lines.extend([
+        r"\midrule",
+        r"\multicolumn{5}{@{}l}{\textit{Part B: Multi-Hop Tree Elasticity \& Neighbor Switching (\textbf{Zero-Shot Clutter}, $N=16 / 32$)}} \\",
+        r"\midrule",
+        r"Variant ($N=16\;/\;N=32$) & Team Safe $\uparrow$ & All-Time LoS $\uparrow$ & Safe-LoS Reach $\uparrow$ & Agent Reach $\uparrow$ \\",
+        r"\midrule",
+    ])
+    for idx, (var_key, _, tex_lab) in enumerate(TABLE2B_VARIANTS):
+        r16, r32 = t2b_rows[16][idx]["stats"], t2b_rows[32][idx]["stats"]
+        pairs = []
+        for k in ("safety_pct", "los_pct", "safe_los_reach_pct", "agent_reach_pct"):
+            s16 = _fmt_tex(r16[k], 1, bold=(idx in t2b_best[16][k]))
+            s32 = _fmt_tex(r32[k], 1, bold=(idx in t2b_best[32][k]))
+            pairs.append(f"{s16} / {s32}" if (r16[k] is not None or r32[k] is not None) else "--")
+        t2_tex_lines.append(f"{tex_lab} & " + " & ".join(pairs) + r" \\")
+    t2_tex_lines.extend([r"\bottomrule", r"\end{tabular}%", r"}", r"\end{table}", ""])
+    t2_path = out_dir / "table2_ablation.tex"
+    t2_path.write_text("\n".join(t2_tex_lines))
+
+    # 4. Table III: Multi-method Zero-Shot Scale-Up (N = 4 -> 16, 32, 64, 128)
+    t3_tex_lines = [
+        r"\begin{table*}[!t]",
+        r"\centering",
+        r"\caption{Zero-Shot Team-Size Generalization From $N=4$ Training to $N\in\{16,32,64,128\}$ Robots ($\Delta(\mathcal{T})\leq 3$).}",
+        r"\label{tab:scaleup}",
+        r"\resizebox{\textwidth}{!}{%",
+        r"\begin{tabular}{@{}ll cccccccc@{}}",
+        r"\toprule",
+        r"Team Size & Method & Agent Safety (\%) $\uparrow$ & Step LoS (\%) $\uparrow$ & Agent Reach (\%) $\uparrow$ & Team Safety (\%) $\uparrow$ & All-Time LoS (\%) $\uparrow$ & Safe-LoS Reach (\%) $\uparrow$ & Task Cost $\downarrow$ & Time/Robot (ms) $\downarrow$ \\",
+        r"\midrule",
+    ]
+    md_t3_rows = []
+    for n_idx, n_ag in enumerate(SCALEUP_SIZES):
+        sc_target = "RandomClutter" if n_ag == 4 else "ScaleUp"
+        sz_rows = []
+        for var_key, md_lab, tex_lab in SCALEUP_METHODS:
+            n_s, stm = _get_stats_map(
+                records, sc_target, var_key, n_ag,
+                extra_keys=("agent_safety_pct", "los_step_pct", "agent_reach_pct", "per_robot_inference_ms"),
+            )
+            sz_rows.append(dict(var_key=var_key, md_label=md_lab, tex_label=tex_lab, n_seeds=n_s, stats=stm))
+        sz_best = _best_indices(
+            [x["stats"] for x in sz_rows],
+            [("agent_safety_pct", True), ("los_step_pct", True), ("agent_reach_pct", True),
+             ("safety_pct", True), ("los_pct", True), ("safe_los_reach_pct", True), ("task_cost", False)],
+        )
+        for m_idx, sr in enumerate(sz_rows):
+            tag_tex = (f"$N={n_ag}$" + (" (train)" if n_ag == 4 else "")) if m_idx == 0 else ""
+            tag_md = f"N = {n_ag}" + (" (train)" if n_ag == 4 else " (zero-shot)")
+            st = sr["stats"]
+            c_tex = [
+                _fmt_tex(st["agent_safety_pct"], 1, bold=(m_idx in sz_best["agent_safety_pct"])),
+                _fmt_tex(st["los_step_pct"], 1, bold=(m_idx in sz_best["los_step_pct"])),
+                _fmt_tex(st["agent_reach_pct"], 1, bold=(m_idx in sz_best["agent_reach_pct"])),
+                _fmt_tex(st["safety_pct"], 1, bold=(m_idx in sz_best["safety_pct"])),
+                _fmt_tex(st["los_pct"], 1, bold=(m_idx in sz_best["los_pct"])),
+                _fmt_tex(st["safe_los_reach_pct"], 1, bold=(m_idx in sz_best["safe_los_reach_pct"])),
+                _fmt_tex(st["task_cost"], 2, bold=(m_idx in sz_best["task_cost"])),
+                _fmt_tex(st["per_robot_inference_ms"], 3),
+            ]
+            t3_tex_lines.append(f"{tag_tex} & {sr['tex_label']} & " + " & ".join(c_tex) + r" \\")
+            c_md = [
+                _fmt_md(st["agent_safety_pct"], 1, bold=(m_idx in sz_best["agent_safety_pct"])),
+                _fmt_md(st["los_step_pct"], 1, bold=(m_idx in sz_best["los_step_pct"])),
+                _fmt_md(st["agent_reach_pct"], 1, bold=(m_idx in sz_best["agent_reach_pct"])),
+                _fmt_md(st["safety_pct"], 1, bold=(m_idx in sz_best["safety_pct"])),
+                _fmt_md(st["los_pct"], 1, bold=(m_idx in sz_best["los_pct"])),
+                _fmt_md(st["safe_los_reach_pct"], 1, bold=(m_idx in sz_best["safe_los_reach_pct"])),
+                _fmt_md(st["task_cost"], 2, bold=(m_idx in sz_best["task_cost"])),
+                _fmt_md(st["per_robot_inference_ms"], 3),
+            ]
+            md_t3_rows.append(f"| {tag_md} | {sr['md_label']} | " + " | ".join(c_md) + " |")
+        if n_idx < len(SCALEUP_SIZES) - 1:
+            t3_tex_lines.append(r"\midrule")
+    t3_tex_lines.extend([r"\bottomrule", r"\end{tabular}%", r"}", r"\end{table*}", ""])
+    t3_path = out_dir / "table3_scaleup.tex"
+    t3_path.write_text("\n".join(t3_tex_lines))
+
+    # 5. Focused Live Markdown Dashboard
     md_lines = [
-        "# LOS-DGPPO Paper Experimental Results (Auto-Generated)",
+        "# LoS-DGPPO Paper Experimental Results (Focused 3-Table Layout)",
         "",
         f"- Total evaluated JSON records: **{len(records)}**",
-        f"- LaTeX Table I: `{t1_path}`",
-        f"- LaTeX Table II: `{t2_path}`",
-        f"- LaTeX Scale-Up Table: `{t3_path}`",
+        f"- LaTeX Table I (Main Comparison): `{t1_path}`",
+        f"- LaTeX Table II (Targeted Ablation): `{t2_path}`",
+        f"- LaTeX Table III (Zero-Shot Scale-Up Comparison): `{t3_path}`",
         f"- Raw CSV: `{csv_path}`",
         "",
         "---",
         "",
-        "## Table I — Main Comparative Results",
+        "## Table I — Main Baseline Comparison Across Three Scenarios ($N=4$)",
         "",
+        "| Method | RC Safe ↑ | RC LoS ↑ | RC Safe-LoS Reach ↑ | RC Cost ↓ | ND Safe ↑ | ND LoS ↑ | ND Safe-LoS Reach ↑ | ND Cost ↓ | LC Safe ↑ | LC LoS ↑ | LC Safe-LoS Reach ↑ | LC Cost ↓ |",
+        "| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |",
     ]
-    for title, rows in t1_sections_with_avg:
-        md_lines.extend(_render_md_block(title, rows))
+    for r_idx, (_, md_lab, _) in enumerate(TABLE1_METHODS):
+        cells = []
+        for sc, _ in TABLE1_SCENARIOS:
+            stm = t1_data[sc][r_idx]["stats"]
+            for m_key, _, _, dec in METRICS_SPEC:
+                cells.append(_fmt_md(stm[m_key], dec, bold=(r_idx in t1_best[sc][m_key])))
+        md_lines.append(f"| {md_lab} | " + " | ".join(cells) + " |")
 
     md_lines.extend([
+        "",
         "---",
         "",
-        "## Table II — Ablation Study",
+        "## Table II — Targeted Component Ablation Study",
         "",
+        "### Part A: Nonconvex Visibility & Barrier Certification (`Nonconvex L-Corridor`, $N=4$)",
+        "",
+        "| Variant | Safety (%) ↑ | LoS (%) ↑ | Safe-LoS Reach (%) ↑ | Task Cost ↓ |",
+        "| :--- | :---: | :---: | :---: | :---: |",
     ])
-    for title, rows in t2_sections_with_avg:
-        md_lines.extend(_render_md_block(title, rows))
+    for idx, r in enumerate(t2a_rows):
+        cells = [_fmt_md(r["stats"][k], dec, bold=(idx in t2a_best[k])) for k, _, _, dec in METRICS_SPEC]
+        md_lines.append(f"| {r['md_label']} | " + " | ".join(cells) + " |")
 
     md_lines.extend([
+        "",
+        "### Part B: Multi-Hop Tree Elasticity & Dynamic Neighbor Switching (`Zero-Shot Clutter`, $N=16$ / $N=32$)",
+        "",
+        "| Variant | N=16 Team Safe ↑ | N=16 LoS ↑ | N=16 Safe-LoS Reach ↑ | N=16 Agent Reach ↑ | N=32 Safe-LoS Reach ↑ | N=32 Agent Reach ↑ |",
+        "| :--- | :---: | :---: | :---: | :---: | :---: | :---: |",
+    ])
+    for idx, (_, md_lab, _) in enumerate(TABLE2B_VARIANTS):
+        r16, r32 = t2b_rows[16][idx]["stats"], t2b_rows[32][idx]["stats"]
+        md_lines.append(
+            f"| {md_lab} | "
+            f"{_fmt_md(r16['safety_pct'], 1, bold=(idx in t2b_best[16]['safety_pct']))} | "
+            f"{_fmt_md(r16['los_pct'], 1, bold=(idx in t2b_best[16]['los_pct']))} | "
+            f"{_fmt_md(r16['safe_los_reach_pct'], 1, bold=(idx in t2b_best[16]['safe_los_reach_pct']))} | "
+            f"{_fmt_md(r16['agent_reach_pct'], 1, bold=(idx in t2b_best[16]['agent_reach_pct']))} | "
+            f"{_fmt_md(r32['safe_los_reach_pct'], 1, bold=(idx in t2b_best[32]['safe_los_reach_pct']))} | "
+            f"{_fmt_md(r32['agent_reach_pct'], 1, bold=(idx in t2b_best[32]['agent_reach_pct']))} |"
+        )
+
+    md_lines.extend([
+        "",
         "---",
         "",
-        "## Zero-Shot Scale-Up (`N = 4 -> 16, 32, 64, 128`)",
+        "## Table III — Zero-Shot Team-Size Generalization Comparison (`N = 4 -> 16, 32, 64, 128`)",
         "",
-        "| Team Size | Seeds | Agent Safety (%) ↑ | Step LoS (%) ↑ | Agent Reach (%) ↑ | Team Safety (%) ↑ | All-Time LoS (%) ↑ | Task Cost ↓ | Time / Robot (ms) |",
-        "| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |",
+        "| Team Size | Method | Agent Safety (%) ↑ | Step LoS (%) ↑ | Agent Reach (%) ↑ | Team Safety (%) ↑ | All-Time LoS (%) ↑ | Safe-LoS Reach (%) ↑ | Task Cost ↓ | Time / Robot (ms) |",
+        "| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |",
     ])
-    for sr in scale_rows:
-        tag = f"N = {sr['num_agents']}" + (" (train)" if sr["num_agents"] == 4 else " (zero-shot)")
-        ag_s = _fmt_md(sr["stats"].get("agent_safety_pct"), 1)
-        st_l = _fmt_md(sr["stats"].get("los_step_pct"), 1)
-        ag_r = _fmt_md(sr["stats"].get("agent_reach_pct"), 1)
-        tm_s = _fmt_md(sr["stats"]["safety_pct"], 1)
-        tm_l = _fmt_md(sr["stats"]["los_pct"], 1)
-        tc = _fmt_md(sr["stats"]["task_cost"], 2)
-        lat_md = _fmt_md(sr["per_robot_ms"], 3)
-        md_lines.append(f"| {tag} | {sr['n_seeds']} | {ag_s} | {st_l} | {ag_r} | {tm_s} | {tm_l} | {tc} | {lat_md} |")
+    md_lines.extend(md_t3_rows)
     md_lines.append("")
 
     md_path = out_dir / "paper_tables_summary.md"
     md_path.write_text("\n".join(md_lines))
-
-    return dict(
-        markdown=md_path,
-        table1_tex=t1_path,
-        table2_tex=t2_path,
-        table3_tex=t3_path,
-        csv=csv_path,
-    )
+    return dict(markdown=md_path, table1_tex=t1_path, table2_tex=t2_path, table3_tex=t3_path, csv=csv_path)
 
 
 def main():

@@ -1,0 +1,17 @@
+﻿scenario,category,id,shape,center_x_m,center_y_m,size_spec_m,x_range_or_start_m,y_range_or_goal_m,notes
+Scenario_1_Five_Barrel_Morph,Obstacle,P1,Cylinder,-0.88,-0.30,diameter=0.30 (r=0.15),"[-1.03, -0.73]","[-0.45, -0.15]",前置错时导流圆桶
+Scenario_1_Five_Barrel_Morph,Obstacle,P2,Cylinder,-0.13,-1.24,diameter=0.30 (r=0.15),"[-0.28, +0.02]","[-1.39, -1.09]",外侧封边圆桶
+Scenario_1_Five_Barrel_Morph,Obstacle,P3,Cylinder,+0.04,+0.21,diameter=0.30 (r=0.15),"[-0.11, +0.19]","[+0.06, +0.36]",中央0.57m窄门上柱
+Scenario_1_Five_Barrel_Morph,Obstacle,P4,Cylinder,+0.15,+0.97,diameter=0.30 (r=0.15),"[+0.00, +0.30]","[+0.82, +1.12]",外侧封边圆桶
+Scenario_1_Five_Barrel_Morph,Obstacle,P5,Cylinder,+0.24,-0.67,diameter=0.30 (r=0.15),"[+0.09, +0.39]","[-0.82, -0.52]",中央0.57m窄门下柱
+Scenario_1_Five_Barrel_Morph,Robot,R1,LEAP_ROS_Disk,-1.50,-0.75,"diameter=0.20 (r=0.10), goal_tol=0.14","start=(-1.50, -0.75)","goal=(+1.45, -0.75)","Tree chain: R1-R2-R3-R4; Rc=0.88m, Rs=1.00m"
+Scenario_1_Five_Barrel_Morph,Robot,R2,LEAP_ROS_Disk,-1.50,-0.25,"diameter=0.20 (r=0.10), goal_tol=0.14","start=(-1.50, -0.25)","goal=(+1.45, -0.25)","Tree chain: R1-R2-R3-R4; Rc=0.88m, Rs=1.00m"
+Scenario_1_Five_Barrel_Morph,Robot,R3,LEAP_ROS_Disk,-1.50,+0.25,"diameter=0.20 (r=0.10), goal_tol=0.14","start=(-1.50, +0.25)","goal=(+1.45, +0.25)","Tree chain: R1-R2-R3-R4; Rc=0.88m, Rs=1.00m"
+Scenario_1_Five_Barrel_Morph,Robot,R4,LEAP_ROS_Disk,-1.50,+0.75,"diameter=0.20 (r=0.10), goal_tol=0.14","start=(-1.50, +0.75)","goal=(+1.45, +0.75)","Tree chain: R1-R2-R3-R4; Rc=0.88m, Rs=1.00m"
+Scenario_2_S_Corridor_20s,Boundary,Outer_Frame,Rectangle_Frame,+0.00,+0.00,3.20 x 3.94 (inner free frame),"[-1.60, +1.60]","[-1.97, +1.97]",匹配3.94m x 3.26m动捕场地外围挡板
+Scenario_2_S_Corridor_20s,Obstacle,Baffle_1,Rectangle_Wall,-0.725,-0.60,length=1.75 x thickness=0.25,"[-1.60, +0.15]","[-0.725, -0.475]",贴左外墙，右侧留1.45m过弯口
+Scenario_2_S_Corridor_20s,Obstacle,Baffle_2,Rectangle_Wall,+0.725,+0.60,length=1.75 x thickness=0.25,"[-0.15, +1.60]","[+0.475, +0.725]",贴右外墙，左侧留1.45m过弯口（与隔墙1水平重叠0.30m）
+Scenario_2_S_Corridor_20s,Robot,R1,LEAP_ROS_Disk,-0.90,-1.42,"diameter=0.20 (r=0.10), goal_tol=0.14","start=(-0.90, -1.42)","goal=(-0.15, +1.42)","Tree chain: R1-R2-R3-R4; Rc=0.88m, Rs=1.00m; keep 0-20s"
+Scenario_2_S_Corridor_20s,Robot,R2,LEAP_ROS_Disk,-0.55,-1.42,"diameter=0.20 (r=0.10), goal_tol=0.14","start=(-0.55, -1.42)","goal=(+0.20, +1.42)","Tree chain: R1-R2-R3-R4; Rc=0.88m, Rs=1.00m; keep 0-20s"
+Scenario_2_S_Corridor_20s,Robot,R3,LEAP_ROS_Disk,-0.20,-1.42,"diameter=0.20 (r=0.10), goal_tol=0.14","start=(-0.20, -1.42)","goal=(+0.55, +1.42)","Tree chain: R1-R2-R3-R4; Rc=0.88m, Rs=1.00m; keep 0-20s"
+Scenario_2_S_Corridor_20s,Robot,R4,LEAP_ROS_Disk,+0.15,-1.42,"diameter=0.20 (r=0.10), goal_tol=0.14","start=(+0.15, -1.42)","goal=(+0.90, +1.42)","Tree chain: R1-R2-R3-R4; Rc=0.88m, Rs=1.00m; keep 0-20s"

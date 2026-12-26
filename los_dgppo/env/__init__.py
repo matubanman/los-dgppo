@@ -7,7 +7,7 @@ from .los_lidar_env import EnvConfig, EnvState, LosLidarEnv
 SCENARIO_DEFAULTS = {
     "RandomClutter": dict(area_size=2.0, n_obs=8, max_steps=200),
     "NarrowDoorway": dict(area_size=2.2, n_obs=0, max_steps=260),
-    "LCorridor": dict(area_size=2.1, n_obs=0, max_steps=260),
+    "LCorridor": dict(area_size=2.1, n_obs=0, max_steps=280),
     "ScaleUp": dict(area_size=2.0, n_obs=8, max_steps=240),
 }
 

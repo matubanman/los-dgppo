@@ -4,7 +4,7 @@ Allows interactive manual testing of trained LOS-DGPPO checkpoints against basel
   - Drag robot start/live positions and drag goals ★ dynamically (even mid-flight!)
   - Draw, drag, resize, rotate (mouse wheel), and delete cylindrical or rotated-rectangle obstacles
   - Manually toggle designated spanning-tree edges T_* or auto-recompute Euclidean MST
-  - Switch live between trained LOS-DGPPO checkpoints, Reactive LoS-CBF-QP, and Nominal PD,
+  - Switch live between trained checkpoints, DecCBF-QP+LoS, the legacy two-step controller, and Nominal PD,
     and replay the exact same hand-crafted obstacle map from start for direct comparison
   - Optional keyboard override (WASD / Arrow keys) to drive any selected robot manually and
     observe emergent LoS corner-relay behavior from teammates
@@ -34,7 +34,7 @@ import numpy as np
 from PIL import Image, ImageDraw
 import yaml
 
-from los_dgppo.algo import AlgoConfig, LosDgppoAlgo
+from los_dgppo.algo import DEFAULT_DEC_CBF_ALPHA, AlgoConfig, LosDgppoAlgo, dec_cbf_qp_action
 from los_dgppo.algo.baselines import reactive_los_cbf_qp_action
 from los_dgppo.env import make_env
 from los_dgppo.env.geometry import (
@@ -102,8 +102,13 @@ def discover_checkpoints() -> list[dict]:
             ))
 
     items.append(dict(
+        id="baseline::dec_cbf_qp",
+        label=f"Baseline | DecCBF-QP+LoS (外层增益 {DEFAULT_DEC_CBF_ALPHA:g})",
+        kind="dec_cbf_qp",
+    ))
+    items.append(dict(
         id="baseline::reactive_cbf_qp",
-        label="Baseline | Reactive LoS-CBF-QP (二步预测松弛 QP，免训练)",
+        label="Baseline | 两步预测控制器 (历史复现，非 QP)",
         kind="reactive",
     ))
     items.append(dict(
@@ -191,6 +196,9 @@ class CompiledKernel:
             e_los = (~eye) & (pair_d <= env.cfg.r_los_max) & (seg_clr >= env.cfg.r_los_0)
             return obs_graph, sq, phys, e_los, seg_clr
 
+        def dec_cbf_act(obs_graph):
+            return dec_cbf_qp_action(env, obs_graph, DEFAULT_DEC_CBF_ALPHA)[0]
+
         def reactive_act(obs_graph):
             return reactive_los_cbf_qp_action(env, obs_graph)
 
@@ -206,6 +214,7 @@ class CompiledKernel:
 
         self.compute_tree_jit = jax.jit(compute_tree)
         self.inspect_jit = jax.jit(inspect_state)
+        self.dec_cbf_act_jit = jax.jit(dec_cbf_act)
         self.reactive_act_jit = jax.jit(reactive_act)
         self.pd_act_jit = jax.jit(pd_act)
         self.step_dynamics_jit = jax.jit(step_dynamics)
@@ -447,6 +456,8 @@ class ManualTesterSession:
                 vh_vals = np.full((self.num_agents, 4), np.nan, dtype=np.float32)
                 for slot_i, head_idx in enumerate(kernel.env.cfg.active_head_indices):
                     vh_vals[:, head_idx] = vh_raw[:, slot_i]
+        elif ctrl["kind"] == "dec_cbf_qp":
+            act = np.asarray(jax.device_get(kernel.dec_cbf_act_jit(obs_graph)), dtype=np.float32)
         elif ctrl["kind"] == "reactive":
             act = np.asarray(jax.device_get(kernel.reactive_act_jit(obs_graph)), dtype=np.float32)
         else:
@@ -816,7 +827,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
     <div class="section-title">1. 控制器 / 权重选择</div>
     <select id="ctrlSelect" onchange="onControllerChange()"></select>
     <div style="font-size:11px;color:#6b7280;margin-top:5px;">
-      小技巧：手绘好障碍后先跑一遍 LOS-DGPPO，点“重置回起点”再切到 Reactive CBF-QP 可同图直观对比死锁/断连。
+      小技巧：手绘好障碍后先跑一遍 LOS-DGPPO，点“重置回起点”再切到 DecCBF-QP+LoS 可同图直观对比死锁/断连。
     </div>
   </div>
 

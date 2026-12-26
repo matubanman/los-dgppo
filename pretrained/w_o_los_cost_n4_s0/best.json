@@ -1,0 +1,13 @@
+{
+  "step": 2900,
+  "safety_pct": 98.4375,
+  "los_pct": 100.0,
+  "los_step_pct": 100.0,
+  "safe_los_reach_pct": 98.4375,
+  "safe_los_visit_pct": 98.4375,
+  "reach_pct": 100.0,
+  "task_cost": 40.78960037231445,
+  "stage_cost": 41.04621505737305,
+  "agent_safety_pct": 99.21875,
+  "agent_reach_pct": 100.0
+}

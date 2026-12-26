@@ -1,0 +1,18 @@
+﻿scenario,category,id,shape,center_x_m,center_y_m,size_spec_m,x_range_or_start_m,y_range_or_goal_m,notes
+Scenario_1_Five_Barrel_Morph_r015,Boundary,Mocap_Arena,Rectangle_Frame,+0.00,+0.00,3.94 x 3.26,"[-1.97, +1.97]","[-1.63, +1.63]",光学动捕有效边界
+Scenario_1_Five_Barrel_Morph_r015,Obstacle,P1,Cylinder,-0.75,+1.15,diameter=0.30 (r=0.15),"[-0.90, -0.60]","[+1.00, +1.30]",左上导流桶（引导上翼向中央窄门收拢）
+Scenario_1_Five_Barrel_Morph_r015,Obstacle,P2,Cylinder,-0.12,-1.34,diameter=0.30 (r=0.15),"[-0.27, +0.03]","[-1.49, -1.19]",下侧封边圆桶（阻断底部绕行）
+Scenario_1_Five_Barrel_Morph_r015,Obstacle,P3,Cylinder,+0.04,+0.46,diameter=0.30 (r=0.15),"[-0.11, +0.19]","[+0.31, +0.61]",中央0.86m窄门上柱
+Scenario_1_Five_Barrel_Morph_r015,Obstacle,P4,Cylinder,+0.10,+1.05,diameter=0.30 (r=0.15),"[-0.05, +0.25]","[+0.90, +1.20]",上侧封边圆桶（与P3净距0.29m < 车径0.30m，彻底封死上方旁路）
+Scenario_1_Five_Barrel_Morph_r015,Obstacle,P5,Cylinder,+0.20,-0.69,diameter=0.30 (r=0.15),"[+0.05, +0.35]","[-0.84, -0.54]",中央0.86m窄门下柱（与P3净缝0.86m，迫使1.92m宽排四车变阵穿行）
+Scenario_1_Five_Barrel_Morph_r015,Robot,R1,Wheeled_Robot_r015,-1.52,-0.81,"diameter=0.30 (r=0.15), goal_tol=0.21","start=(-1.52, -0.81)","goal=(+1.48, -0.81)","Tree chain: R1-R2-R3-R4; S=3.0, Rc=1.32m, Rs=1.50m, v_max<=0.20m/s"
+Scenario_1_Five_Barrel_Morph_r015,Robot,R2,Wheeled_Robot_r015,-1.52,-0.27,"diameter=0.30 (r=0.15), goal_tol=0.21","start=(-1.52, -0.27)","goal=(+1.48, -0.27)","Tree chain: R1-R2-R3-R4; S=3.0, Rc=1.32m, Rs=1.50m, v_max<=0.20m/s"
+Scenario_1_Five_Barrel_Morph_r015,Robot,R3,Wheeled_Robot_r015,-1.52,+0.27,"diameter=0.30 (r=0.15), goal_tol=0.21","start=(-1.52, +0.27)","goal=(+1.48, +0.27)","Tree chain: R1-R2-R3-R4; S=3.0, Rc=1.32m, Rs=1.50m, v_max<=0.20m/s"
+Scenario_1_Five_Barrel_Morph_r015,Robot,R4,Wheeled_Robot_r015,-1.52,+0.81,"diameter=0.30 (r=0.15), goal_tol=0.21","start=(-1.52, +0.81)","goal=(+1.48, +0.81)","Tree chain: R1-R2-R3-R4; S=3.0, Rc=1.32m, Rs=1.50m, v_max<=0.20m/s"
+Scenario_2_S_Corridor_r015,Boundary,Mocap_Arena,Rectangle_Frame,+0.00,+0.00,3.26 x 3.94,"[-1.63, +1.63]","[-1.97, +1.97]",匹配3.94m x 3.26m动捕场地（纵置走廊）
+Scenario_2_S_Corridor_r015,Obstacle,Baffle_1,Rectangle_Wall,-0.740,-0.60,length=1.78 x thickness=0.20,"[-1.63, +0.15]","[-0.70, -0.50]",贴左边界，右侧留1.48m过弯口
+Scenario_2_S_Corridor_r015,Obstacle,Baffle_2,Rectangle_Wall,+0.740,+0.60,length=1.78 x thickness=0.20,"[-0.15, +1.63]","[+0.50, +0.70]",贴右边界，左侧留1.48m过弯口（水平交错重叠0.30m）
+Scenario_2_S_Corridor_r015,Robot,R1,Wheeled_Robot_r015,-0.96,-1.44,"diameter=0.30 (r=0.15), goal_tol=0.21","start=(-0.96, -1.44)","goal=(-0.54, +1.44)","Tree chain: R1-R2-R3-R4; S=3.0, Rc=1.32m, Rs=1.50m, v_max<=0.20m/s"
+Scenario_2_S_Corridor_r015,Robot,R2,Wheeled_Robot_r015,-0.46,-1.44,"diameter=0.30 (r=0.15), goal_tol=0.21","start=(-0.46, -1.44)","goal=(-0.04, +1.44)","Tree chain: R1-R2-R3-R4; S=3.0, Rc=1.32m, Rs=1.50m, v_max<=0.20m/s"
+Scenario_2_S_Corridor_r015,Robot,R3,Wheeled_Robot_r015,+0.04,-1.44,"diameter=0.30 (r=0.15), goal_tol=0.21","start=(+0.04, -1.44)","goal=(+0.46, +1.44)","Tree chain: R1-R2-R3-R4; S=3.0, Rc=1.32m, Rs=1.50m, v_max<=0.20m/s"
+Scenario_2_S_Corridor_r015,Robot,R4,Wheeled_Robot_r015,+0.54,-1.44,"diameter=0.30 (r=0.15), goal_tol=0.21","start=(+0.54, -1.44)","goal=(+0.96, +1.44)","Tree chain: R1-R2-R3-R4; S=3.0, Rc=1.32m, Rs=1.50m, v_max<=0.20m/s"
