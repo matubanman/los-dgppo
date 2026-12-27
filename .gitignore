@@ -40,14 +40,3 @@ dist/
 Thumbs.db
 *.swp
 *~
-
-# Third-paper extension generated files
-/paper3/**/__pycache__/
-/paper3/**/*.py[cod]
-/paper3/minimal_sim/outputs/
-/paper3/minimal_sim/outputs_pure/
-/paper3/paper/*.aux
-/paper3/paper/*.fdb_latexmk
-/paper3/paper/*.fls
-/paper3/paper/*.log
-/paper3/paper/*.xdv
