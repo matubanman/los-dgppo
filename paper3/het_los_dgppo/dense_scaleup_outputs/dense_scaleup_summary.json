@@ -1,0 +1,270 @@
+{
+  "LGG-Minimalist": {
+    "4": {
+      "D1: 14 Pillars": {
+        "cost": 0.29661494493484497,
+        "reach": 87.5,
+        "hold": 87.5,
+        "safe_ep": 87.5,
+        "los_ep": 84.375,
+        "los_step": 94.775390625,
+        "acyc_ep": 100.0,
+        "acyc_step": 100.0,
+        "joint_success": 78.125,
+        "final_lead_d": 0.009619378484785557,
+        "mean_obs": 13.75,
+        "min_gap": 0.46
+      },
+      "D2: 20 Pillars": {
+        "cost": 0.37488222122192383,
+        "reach": 87.5,
+        "hold": 84.375,
+        "safe_ep": 71.875,
+        "los_ep": 71.875,
+        "los_step": 89.58984613418579,
+        "acyc_ep": 100.0,
+        "acyc_step": 100.0,
+        "joint_success": 62.5,
+        "final_lead_d": 0.013618029654026031,
+        "mean_obs": 16.5625,
+        "min_gap": 0.4
+      },
+      "D3: 26 Pillars": {
+        "cost": 0.39722225069999695,
+        "reach": 84.375,
+        "hold": 84.375,
+        "safe_ep": 65.625,
+        "los_ep": 84.375,
+        "los_step": 87.7636730670929,
+        "acyc_ep": 100.0,
+        "acyc_step": 100.0,
+        "joint_success": 59.375,
+        "final_lead_d": 0.011953453533351421,
+        "mean_obs": 19.25,
+        "min_gap": 0.36
+      }
+    },
+    "6": {
+      "D1: 14 Pillars": {
+        "cost": 0.2322971373796463,
+        "reach": 100.0,
+        "hold": 100.0,
+        "safe_ep": 84.375,
+        "los_ep": 90.625,
+        "los_step": 98.8404631614685,
+        "acyc_ep": 96.875,
+        "acyc_step": 99.72862005233765,
+        "joint_success": 81.25,
+        "final_lead_d": 0.01344476267695427,
+        "mean_obs": 13.5,
+        "min_gap": 0.46
+      },
+      "D2: 20 Pillars": {
+        "cost": 0.3477891683578491,
+        "reach": 87.5,
+        "hold": 84.375,
+        "safe_ep": 81.25,
+        "los_ep": 81.25,
+        "los_step": 92.71382093429565,
+        "acyc_ep": 100.0,
+        "acyc_step": 100.0,
+        "joint_success": 71.875,
+        "final_lead_d": 0.01484436821192503,
+        "mean_obs": 17.0,
+        "min_gap": 0.4
+      },
+      "D3: 26 Pillars": {
+        "cost": 0.42751628160476685,
+        "reach": 84.375,
+        "hold": 78.125,
+        "safe_ep": 75.0,
+        "los_ep": 75.0,
+        "los_step": 89.3832266330719,
+        "acyc_ep": 100.0,
+        "acyc_step": 100.0,
+        "joint_success": 62.5,
+        "final_lead_d": 0.017389759421348572,
+        "mean_obs": 19.15625,
+        "min_gap": 0.36
+      }
+    },
+    "8": {
+      "D1: 14 Pillars": {
+        "cost": 0.28213372826576233,
+        "reach": 93.75,
+        "hold": 93.75,
+        "safe_ep": 96.875,
+        "los_ep": 90.625,
+        "los_step": 96.25000357627869,
+        "acyc_ep": 96.875,
+        "acyc_step": 99.9424397945404,
+        "joint_success": 87.5,
+        "final_lead_d": 0.019095588475465775,
+        "mean_obs": 13.625,
+        "min_gap": 0.46
+      },
+      "D2: 20 Pillars": {
+        "cost": 0.4692722260951996,
+        "reach": 68.75,
+        "hold": 65.625,
+        "safe_ep": 81.25,
+        "los_ep": 62.5,
+        "los_step": 87.4342143535614,
+        "acyc_ep": 93.75,
+        "acyc_step": 99.90131855010986,
+        "joint_success": 53.125,
+        "final_lead_d": 0.017699116840958595,
+        "mean_obs": 16.78125,
+        "min_gap": 0.4
+      },
+      "D3: 26 Pillars": {
+        "cost": 0.5180651545524597,
+        "reach": 59.375,
+        "hold": 53.125,
+        "safe_ep": 78.125,
+        "los_ep": 59.375,
+        "los_step": 80.63322901725769,
+        "acyc_ep": 90.625,
+        "acyc_step": 99.81085658073425,
+        "joint_success": 56.25,
+        "final_lead_d": 0.020273417234420776,
+        "mean_obs": 19.21875,
+        "min_gap": 0.36
+      }
+    }
+  },
+  "Boolean-RWPC": {
+    "4": {
+      "D1: 14 Pillars": {
+        "cost": 0.19464950263500214,
+        "reach": 100.0,
+        "hold": 100.0,
+        "safe_ep": 93.75,
+        "los_ep": 100.0,
+        "los_step": 100.0,
+        "acyc_ep": 100.0,
+        "acyc_step": 100.0,
+        "joint_success": 93.75,
+        "final_lead_d": 0.0025307470932602882,
+        "mean_obs": 13.75,
+        "min_gap": 0.46
+      },
+      "D2: 20 Pillars": {
+        "cost": 0.23450694978237152,
+        "reach": 100.0,
+        "hold": 100.0,
+        "safe_ep": 93.75,
+        "los_ep": 100.0,
+        "los_step": 100.0,
+        "acyc_ep": 100.0,
+        "acyc_step": 100.0,
+        "joint_success": 93.75,
+        "final_lead_d": 0.002697424963116646,
+        "mean_obs": 16.5625,
+        "min_gap": 0.4
+      },
+      "D3: 26 Pillars": {
+        "cost": 0.26642608642578125,
+        "reach": 100.0,
+        "hold": 100.0,
+        "safe_ep": 90.625,
+        "los_ep": 100.0,
+        "los_step": 100.0,
+        "acyc_ep": 100.0,
+        "acyc_step": 100.0,
+        "joint_success": 90.625,
+        "final_lead_d": 0.003322677919641137,
+        "mean_obs": 19.25,
+        "min_gap": 0.36
+      }
+    },
+    "6": {
+      "D1: 14 Pillars": {
+        "cost": 0.34094536304473877,
+        "reach": 93.75,
+        "hold": 93.75,
+        "safe_ep": 87.5,
+        "los_ep": 90.625,
+        "los_step": 95.33717632293701,
+        "acyc_ep": 100.0,
+        "acyc_step": 100.0,
+        "joint_success": 78.125,
+        "final_lead_d": 0.004222821444272995,
+        "mean_obs": 13.5,
+        "min_gap": 0.46
+      },
+      "D2: 20 Pillars": {
+        "cost": 0.5249625444412231,
+        "reach": 84.375,
+        "hold": 84.375,
+        "safe_ep": 68.75,
+        "los_ep": 75.0,
+        "los_step": 87.54112124443054,
+        "acyc_ep": 100.0,
+        "acyc_step": 100.0,
+        "joint_success": 56.25,
+        "final_lead_d": 0.004402433522045612,
+        "mean_obs": 17.0,
+        "min_gap": 0.4
+      },
+      "D3: 26 Pillars": {
+        "cost": 0.37660378217697144,
+        "reach": 93.75,
+        "hold": 93.75,
+        "safe_ep": 65.625,
+        "los_ep": 84.375,
+        "los_step": 94.95066404342651,
+        "acyc_ep": 100.0,
+        "acyc_step": 100.0,
+        "joint_success": 59.375,
+        "final_lead_d": 0.0041192444041371346,
+        "mean_obs": 19.15625,
+        "min_gap": 0.36
+      }
+    },
+    "8": {
+      "D1: 14 Pillars": {
+        "cost": 0.5259435772895813,
+        "reach": 78.125,
+        "hold": 78.125,
+        "safe_ep": 75.0,
+        "los_ep": 78.125,
+        "los_step": 88.76644968986511,
+        "acyc_ep": 100.0,
+        "acyc_step": 100.0,
+        "joint_success": 62.5,
+        "final_lead_d": 0.004879488609731197,
+        "mean_obs": 13.625,
+        "min_gap": 0.46
+      },
+      "D2: 20 Pillars": {
+        "cost": 1.1143406629562378,
+        "reach": 46.875,
+        "hold": 46.875,
+        "safe_ep": 53.125,
+        "los_ep": 43.75,
+        "los_step": 68.19901466369629,
+        "acyc_ep": 100.0,
+        "acyc_step": 100.0,
+        "joint_success": 25.0,
+        "final_lead_d": 0.004146195948123932,
+        "mean_obs": 16.78125,
+        "min_gap": 0.4
+      },
+      "D3: 26 Pillars": {
+        "cost": 1.231876254081726,
+        "reach": 43.75,
+        "hold": 43.75,
+        "safe_ep": 37.5,
+        "los_ep": 40.625,
+        "los_step": 72.77960777282715,
+        "acyc_ep": 100.0,
+        "acyc_step": 100.0,
+        "joint_success": 12.5,
+        "final_lead_d": 0.004306616261601448,
+        "mean_obs": 19.21875,
+        "min_gap": 0.36
+      }
+    }
+  }
+}

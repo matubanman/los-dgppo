@@ -1,0 +1,610 @@
+% =============================================================================
+%  IEEE TRANSACTIONS ON INDUSTRIAL INFORMATICS (TII) JOURNAL MANUSCRIPT
+%  LGG-Het-DGPPO: Communication-Free Heterogeneous Multi-Robot LoS Navigation
+% =============================================================================
+
+\documentclass[journal]{IEEEtran}
+
+% -----------------------------------------------------------------------------
+% Packages
+% -----------------------------------------------------------------------------
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{multirow}
+
+% Place double-column floats cleanly at top
+\makeatletter
+\setlength{\@dblfptop}{0pt}
+\makeatother
+
+% -----------------------------------------------------------------------------
+% Theorem Environments (IEEEtran compatible)
+% -----------------------------------------------------------------------------
+\newtheorem{lemma}{Lemma}
+\newtheorem{proposition}{Proposition}
+\newtheorem{theorem}{Theorem}
+
+% -----------------------------------------------------------------------------
+% Standard Macros
+% -----------------------------------------------------------------------------
+\newcommand{\method}{\textsc{LGG-Het-DGPPO}}
+\newcommand{\rwpc}{\textsc{RWPC-Het-DGPPO}}
+\DeclareMathOperator*{\argmin}{arg\,min}
+\DeclareMathOperator*{\argmax}{arg\,max}
+\DeclareMathOperator{\dist}{dist}
+\DeclareMathOperator{\clip}{clip}
+\DeclareMathOperator{\smax}{smax}
+\DeclareMathOperator{\sstep}{sstep}
+
+\begin{document}
+
+% -----------------------------------------------------------------------------
+% Running Header & Title
+% -----------------------------------------------------------------------------
+\markboth{IEEE TRANSACTIONS ON INDUSTRIAL INFORMATICS}%
+{Author \MakeLowercase{\textit{et al.}}: Communication-Free Heterogeneous Navigation With Global LoS Connectivity}
+
+\title{Communication-Free Heterogeneous Multi-Robot Navigation With Global Line-of-Sight Connectivity via Smooth Gabriel Relaxation}
+
+\author{First~A.~Author, Second~B.~Author, and Third~C.~Author%
+\thanks{Manuscript prepared for submission to the \textit{IEEE Transactions on Industrial Informatics}.}%
+\thanks{The authors are with the [Department Name], [University Name], [City], [Country] (e-mail: \{first.author, second.author, third.author\}@[university.edu]).}}
+
+\maketitle
+
+% -----------------------------------------------------------------------------
+% Abstract and Index Terms
+% -----------------------------------------------------------------------------
+\begin{abstract}
+In underground tunnels and radio-silent inspection tasks, a single robot equipped with a map and mission goal may need to guide several lightweight robots that have no wireless communication, global localization, shared compass, or goal information. Each ordinary robot detects nearby teammates only within optical line of sight (LoS), distinguishes the leader from other followers, and senses nearby obstacles with a two-dimensional LiDAR in its own body frame. Because blind followers do not know the destination, losing multi-hop visual connectivity to the leader leaves them stranded. Maintaining a fixed initial link topology stalls the team at the first sharp corner, whereas discrete parent-switching rules require multi-stage hysteresis guards that cause queuing deadlocks in larger teams. We propose \method{}, a decentralized heterogeneous navigation method based on stateless smooth Gabriel link relaxation. Each robot estimates relative neighbor velocities in its rotating body frame and computes a continuous weight for each visible link from its length and LiDAR clearance. Whenever a visible third teammate provides a safer two-hop relay of lower link stress, the direct link weight relaxes smoothly toward zero. Ordering links by stress shows that the unrelaxed subgraph preserves the connected components of the physical LoS graph without storing parent pointers. We train separate local graph policies for the leader and followers using discrete graph control barrier functions that combine four local safety and link constraints with a centralized multi-hop root-connectivity bottleneck, requiring no online safety filter at execution. Across 300 unseen four-robot episodes in dense pillar forests, double-hairpin corridors, and blind T-junctions, \method{} completed 100.0\% of trials without collisions or loss of root connectivity. In zero-shot transfer to six- and eight-robot teams, \method{} reached 95.8\% and 85.4\% joint success, exceeding hysteretic directed-tree switching by 23.6 and 59.7 percentage points while retaining 99.72\%--100.00\% Gabriel connectivity equivalence across out-of-distribution obstacle densities.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Communication-free multi-robot systems, control barrier functions, Gabriel graph, leader--follower navigation, line-of-sight connectivity, safe reinforcement learning.
+\end{IEEEkeywords}
+
+% =============================================================================
+% I. INTRODUCTION
+% =============================================================================
+\section{Introduction}
+\label{sec:intro}
+
+\begin{figure}[!b]
+    \centering
+    \includegraphics[width=.99\columnwidth]{figure/fig1_motivation_en.pdf}
+    \caption{Topological coordination challenges in communication-free leader--follower LoS navigation. (a)~Preserving initial one-hop links to Leader~$0$ blocks sightlines at a $180^\circ$ baffle tip. (b)~Rule-based single-parent chains (\rwpc{}) forbid non-leaf switching and form long waiting queues at narrow corners as team size grows. (c)~Two followers splitting symmetrically around a pillar reach a clearance-tangent equilibrium where opposing local gradients cancel. (d)~Smooth LoS-Gabriel relaxation releases high-stress chord $(i,0)$ via corner witness~$k$ and allows parallel sub-chains to split and merge.}
+    \label{fig:teaser}
+\end{figure}
+
+Multi-robot teams operating in underground utility corridors, mines, or electromagnetically silent environments often experience severe radio attenuation around corners~\cite{jacksha2016corners} or cannot transmit wireless signals~\cite{ahmad2022pacnav,cho2026decmarvel}. At the same time, equipping every robot with mapping and global localization hardware increases cost and payload mass. A practical alternative is an asymmetric team in which one informed leader receives the target coordinates and plans over a workspace map, while $N-1$ ordinary followers carry only local cameras, two-dimensional range sensors, and inertial gyroscopes~\cite{boldrer2026distributed}. Operating without wireless communication, global coordinates, a shared compass, or individual robot IDs, each follower perceives anonymous teammates within unobstructed line of sight (LoS) and identifies only whether a visible teammate is the leader or another follower. Because followers have no knowledge of the goal, every follower must remain connected to the leader through an unbroken multi-hop visual path at all times.
+
+Fig.~\ref{fig:teaser} illustrates why this setting differs from both goal-informed multi-robot navigation and fixed-tree LoS control. When every robot knows its own goal, assigning a fixed spanning tree at initialization allows decentralized policies to preserve preselected links without online topology updates. When followers lack goal information and follow a leader around a $180^\circ$ baffle, however, maintaining the initial star links to Leader~$0$ blocks the sightline at the wall tip, as shown in Fig.~\ref{fig:teaser}(a). Allowing followers to switch discrete parent pointers without communication requires strict hysteresis and leaf-only switching guards to prevent directed follower cycles; in teams of six to eight robots, these guards lock upstream relays into a single-file waiting queue at corner throats, as in Fig.~\ref{fig:teaser}(b). Even with valid relay links, two followers passing on opposite sides of a pillar can reach a symmetric configuration tangent to the clearance boundary where local safety and connectivity forces cancel, as in Fig.~\ref{fig:teaser}(c).
+
+We address these coupled geometric and topological challenges without inter-robot communication or online quadratic programming (QP) filters. As shown in Fig.~\ref{fig:teaser}(d), each robot evaluates a continuous LoS stress on its visible links using local range and LiDAR clearance measurements. When an intermediate teammate provides a clear two-hop relay of lower stress, the direct chord relaxes smoothly without discrete parent handoffs, allowing the team to bend around hairpin walls and split around scattered pillars while preserving global root connectivity.
+
+\subsection{Related Work}
+\label{sec:related}
+
+\emph{1) Collision avoidance and decentralized navigation:}
+Control barrier functions (CBFs) provide forward-invariance conditions that keep multi-robot trajectories inside prescribed safe sets~\cite{tan2025continuous,zhang2026realtime,yang2026computing}. Neural graph CBFs (GCBF+)~\cite{zhang2025gcbfplus} and discrete GCBF proximal policy optimization (DGPPO)~\cite{zhang2025dgppo,choi2026safe} amortize distributed barrier satisfaction into local graph neural policies. Recent decentralized reinforcement learning planners such as DS-MRNav~\cite{liu2026dsmrnav} and LSTP-Nav~\cite{diao2026lstpnav} improve navigation among static clutter by decoupling static-obstacle encodings from dynamic neighbor states. These methods assume every robot observes its own destination and treat teammates solely as repulsive obstacles, whereas LoS maintenance couples static walls and moving teammates along every active sightline segment.
+
+\emph{2) Connectivity and LoS maintenance:}
+Range-bounded controllers preserve connectivity by restricting pairwise distances on fixed or switched proximity graphs~\cite{kan2012network}. To handle obstacle occlusion, prior methods deploy dedicated relay robots (RELINK)~\cite{xia2023relink}, enforce visual occlusion CBFs~\cite{sa2026graph}, or update spanning trees along planned paths~\cite{zhang2026case_los}. Realm~\cite{bai2025realm} and its polygonal visible-region extension~\cite{bai2026polygonal} maintain mapless LoS connectivity by exchanging poses and point-cloud free-space polygons among one-hop neighbors to estimate the graph Laplacian Fiedler value and eigenvector. All of these approaches rely on wireless message passing and a common coordinate frame, neither of which is available here.
+
+\emph{3) Communication-free visual guidance:}
+Communication-deprived swarm controllers such as PACNav~\cite{ahmad2022pacnav}, under-canopy visual flocking~\cite{boldrer2026distributed}, and Dec-MARVEL~\cite{cho2026decmarvel} coordinate motion using onboard relative sensing alone. Existing communication-free controllers either maintain compact one-hop flocks in open or sparse spaces without multi-hop corner relaying, or lack continuous-time global root-connectivity guarantees in multi-bend corridors and blind cul-de-sacs.
+
+\subsection{Contributions}
+\label{sec:contributions}
+
+We propose \method{}, a communication-free heterogeneous navigation framework built on local graph policies. Its main contributions are as follows.
+\begin{enumerate}
+    \item We formulate a coordinate-free onboard perception frontend combining a rotating body-frame $\alpha$-$\beta$ relative-velocity filter with dual-side LiDAR link-clearance extraction, providing bounded estimation and inter-sample displacement margins without wireless communication or compass alignment.
+    \item We replace discrete directed-tree switching rules with a memoryless smooth LoS-Gabriel link weight driven by distance and occlusion stress. We prove that every robot with visible teammates retains at least one unrelaxed link and that the locally weighted subgraph has the exact same connected components as the physical LoS graph.
+    \item We decouple the leader and anonymous follower graph policies and train them with a geodesic-informed centralized cost critic and a five-head DGCBF critic that combines four error-shrunk local barriers with a centralized $(\min,\max)$ root-connectivity bottleneck, enabling online execution without QP safety filters.
+\end{enumerate}
+We compare five zero-communication controllers across three four-robot obstacle environments, evaluate zero-shot robustness across six obstacle-density levels, and test zero-shot transfer of the four-robot policies to six- and eight-robot teams in multi-bend corridors and dense pillar fields.
+
+% =============================================================================
+% II. SYSTEM MODEL AND PRELIMINARIES
+% =============================================================================
+\section{System Model and Preliminaries}
+\label{sec:prelim}
+
+\subsection{Robot Dynamics and Local Sensing}
+\label{sec:dynamics-observations}
+
+Consider $N\geq 2$ circular robots $\mathcal V=\{0,1,\ldots,N-1\}$ of radius $r>0$ moving in a bounded workspace $\mathcal W=[0,L]^2\subset\mathbb R^2$ with a closed set of static obstacles $\mathcal O$ (including workspace boundary walls). Robot~$0$ is the informed leader, and $\mathcal V_F=\{1,\ldots,N-1\}$ denotes the ordinary followers. At step $k$ with sampling period $\Delta t>0$ ($t_k=k\Delta t$), robot~$i$ has world-frame position $p_{i,k}\in\mathbb R^2$, velocity $v_{i,k}\in\mathbb R^2$, and an unknown body orientation $\psi_{i,k}\in[-\pi,\pi)$ defining its orthonormal body frame $\mathcal F_{i,k}$ via $R(\psi_{i,k})\in\mathrm{SO}(2)$.
+
+Each robot commands a bounded acceleration $u_{i,k}\in\mathcal U=\{u\in\mathbb R^2:\|u\|_2\leq a_{\max}\}$ expressed in its own body frame $\mathcal F_{i,k}$. Over $t\in[t_k,t_{k+1}]$, the world-frame double-integrator dynamics evolve under world acceleration $R(\psi_{i,k})u_{i,k}$ with speed saturation $\|v_i(t)\|_2\leq v_{\max}$, while $\psi_i(t)$ aligns smoothly with the travel direction at bounded yaw rate. Consequently, each robot's continuous-time displacement within one sampling interval satisfies
+\begin{equation}
+    \|p_i(t)-p_{i,k}\|_2 \leq v_{\max}\Delta t + \tfrac{1}{2}a_{\max}\Delta t^2 =: \bar d,\quad \forall t\in[t_k,t_{k+1}].
+    \label{eq:max-step-disp}
+\end{equation}
+No robot has access to a global compass or another robot's heading $\psi_{j,k}$; robot~$i$ measures only its own single-step yaw increment $\Delta\psi_{i,k}^{\mathrm{gyro}}=(\psi_{i,k}-\psi_{i,k-1})+w_{i,k}^\omega\Delta t$ with $|w_{i,k}^\omega|\leq \bar w_{\mathrm{gyro}}$.
+
+Inter-robot wireless communication is absent. Let $d_{ij}(t)=\|p_j(t)-p_i(t)\|_2$, and let
+\begin{equation}
+    d_{\mathrm{LoS}}(p_i,p_j;\mathcal O) := \min_{\lambda\in[0,1]}\dist\bigl((1-\lambda)p_i+\lambda p_j,\mathcal O\bigr)
+    \label{eq:seg-obs-dist}
+\end{equation}
+denote the shortest distance from segment $[p_i,p_j]$ to static obstacles $\mathcal O$. Within sensing radius $R_s$, robot~$i$'s omnidirectional visual detector observes the set $\mathcal N_i(x_k)$ of teammates $j\neq i$ satisfying $d_{ij,k}\leq R_s$, $d_{\mathrm{LoS}}(p_{i,k},p_{j,k};\mathcal O)\geq r_{\mathrm{LoS}}$, and no third robot cylinder $m\notin\{i,j\}$ intersecting the interior of $[p_{i,k},p_{j,k}]$ within radius $0.85r$. For each $j\in\mathcal N_i(x_k)$, the detector returns an anonymous binary role flag $\rho_j=\mathbb I_{\{j=0\}}\in\{0,1\}$ (leader versus follower, without individual IDs) and a noisy body-frame relative position
+\begin{equation}
+    y_{ij,k} = R(\psi_{i,k})^\top(p_{j,k}-p_{i,k}) + w_{ij,k}^p,\quad \|w_{ij,k}^p\|_2\leq \bar w_p.
+    \label{eq:cam}
+\end{equation}
+A 2-D LiDAR with $N_{\mathrm{ray}}$ uniformly spaced beams records the first obstacle return on each beam within range $R_s$ in $\mathcal F_{i,k}$, forming the local point set $\mathcal P_{i,k}^{\mathrm{obs}}$ with chordal angular resolution bound $\delta_{\mathrm{ray}}=R_s\sin(\pi/N_{\mathrm{ray}})$. Only Leader~$0$ knows $\mathcal O$ and the mission goal $p_{\mathrm{goal}}\in\mathcal W\setminus\mathcal O$; followers receive zero goal or map information.
+
+Because neighbor velocities are not broadcast, robot~$i$ tracks each visible neighbor's relative position $\hat p_{ij,k}$ and relative velocity $\hat v_{ij,k}$ in $\mathcal F_{i,k}$ using ego-rotation compensation $R_{i,k}^\Delta=R(-\Delta\psi_{i,k}^{\mathrm{gyro}})$ and an $\alpha$-$\beta$ innovation update:
+\begin{equation}
+    \begin{aligned}
+        \hat p_{ij,k}^- &= R_{i,k}^\Delta\bigl(\hat p_{ij,k-1}+\hat v_{ij,k-1}\Delta t - \tfrac{1}{2}u_{i,k-1}\Delta t^2\bigr),\\
+        \hat v_{ij,k}^- &= R_{i,k}^\Delta\bigl(\hat v_{ij,k-1}-u_{i,k-1}\Delta t\bigr),\\
+        \hat p_{ij,k} &= \hat p_{ij,k}^- + \alpha(y_{ij,k}-\hat p_{ij,k}^-),\\
+        \hat v_{ij,k} &= \hat v_{ij,k}^- + \tfrac{\beta}{\Delta t}(y_{ij,k}-\hat p_{ij,k}^-).
+    \end{aligned}
+    \label{eq:observer}
+\end{equation}
+During brief third-body occlusion ($\leq 6$ steps), the estimate coasts via $(\hat p_{ij,k}^-,0.88\hat v_{ij,k}^-)$. For gains $0<\beta<4-2\alpha$, the error recursion of~\eqref{eq:observer} is Schur stable; under bounded target acceleration $a_{\max}$ and sensor noise $(\bar w_p,\bar w_{\mathrm{gyro}})$, the steady-state posterior position error on visible steps satisfies $\|\hat p_{ij,k}-R(\psi_{i,k})^\top(p_{j,k}-p_{i,k})\|_2\leq \delta_p$ (with $\delta_p=0.0182$\,m for our physical parameters).
+
+\subsection{LoS Graph and Global Root Connectivity}
+\label{sec:graph-preliminaries}
+
+Let $R_c<R_s$ be the maximum LoS range and $r_{\mathrm{LoS}}>0$ the minimum physical sightline clearance. At any time $t$, the undirected physical LoS graph $G(x(t))=(\mathcal V,\mathcal E(x(t)))$ contains edge $(i,j)$ if and only if both conditions hold~\cite{sa2026graph,zhang2026case_los}:
+\begin{equation}
+    (i,j)\in\mathcal E(x(t)) \iff
+    \begin{cases}
+        d_{ij}(t)\leq R_c,\\
+        d_{\mathrm{LoS}}(p_i(t),p_j(t);\mathcal O)\geq r_{\mathrm{LoS}}.
+    \end{cases}
+    \label{eq:los-graph-edge}
+\end{equation}
+When robots have individual IDs and observe their own goals, maintaining a fixed initial spanning tree $\mathcal T$ is sufficient to keep $G(x(t))$ connected. Here, followers are anonymous and must follow Leader~$0$ around sharp nonconvex bends where initial links are inevitably blocked by walls. We therefore require global \emph{root connectivity} rather than preservation of a fixed tree: at every $t\in[0,K\Delta t]$, the state must lie in the collision-free set $\mathcal C_{\mathrm{safe}}=\{x:\dist(p_i,\mathcal O)\geq r\;\forall i,\;d_{ij}\geq 2r\;\forall i\neq j\}$ and the root-connected set
+\begin{equation}
+    \mathcal C_{\mathrm{root}} = \bigl\{x : \forall i\in\mathcal V_F,\ \exists\text{ path }\mathcal P_{i\leadsto 0}\subseteq\mathcal E(x)\bigr\}.
+    \label{eq:root-set}
+\end{equation}
+
+\subsection{Discrete Graph Control Barrier Functions}
+\label{sec:dgcbf-preliminaries}
+
+For decentralized policies $\boldsymbol\mu=(\mu_L,\mu_F)$ mapping local observations $o_{i,k}=O_i(x_k)$ to body-frame controls, write $o_i=O_i(x_k)$ and $o_i^+=O_i(x_{k+1})$. A local barrier function $B:\Omega\to\mathbb R$ defines the induced set
+\begin{equation}
+    \mathcal C_B = \{x : B(O_i(x))\leq 0,\ \forall i\in\mathcal V\}.
+    \label{eq:dgcbf-set}
+\end{equation}
+Following~\cite[Def.~2]{zhang2025dgppo}, $B$ satisfies the discrete graph control barrier function (DGCBF) condition with rate $\gamma\in(0,1)$ if
+\begin{equation}
+    B(o_i^+) \leq (1-\gamma)B(o_i),\quad \forall x\in\mathcal C_B,\ \forall i\in\mathcal V.
+    \label{eq:dgcbf-linear-condition}
+\end{equation}
+Whenever $x_0\in\mathcal C_B$, induction on~\eqref{eq:dgcbf-linear-condition} keeps $B(o_{i,k})\leq 0$ at every sampling instant $k$ without requiring continuity of $B$ across neighborhood changes~\cite[Remark~1]{zhang2025dgppo}.
+
+% =============================================================================
+% III. PROBLEM FORMULATION
+% =============================================================================
+\section{Problem Formulation}
+\label{sec:problem}
+
+\subsection{Link Clearance and Smooth Gabriel Weighting}
+\label{sec:gabriel}
+
+\begin{figure}[!t]
+    \centering
+    \includegraphics[width=.99\columnwidth]{figure/fig2_observer_lidar_en.pdf}
+    \caption{Body-frame perception and dual-side LiDAR link clearance. In robot~$i$'s rotating frame $\mathcal F_i$, one LiDAR scan yields $K_{\mathrm{obs}}=8$ returns nearest to robot~$i$ (blue, determining $d_i^{\mathrm{obs}}$) and $K_{\mathrm{LoS}}=2$ returns nearest to estimated link $[0,\hat p_{ij}]$ (red). Orthogonal projection separates upper and lower clearances $(c_{ij}^+,c_{ij}^-)$ and determines minimum clearance $c_{ij}$, projection ratio $\lambda_{ij}^\star\in[0,1]$, and outward normal $n_{ij}^{\mathrm{occ}}$. Dashed rings around $j$ show the $\alpha$-$\beta$ estimation bound $\delta_p$ and single-step motion margin $\bar d$.}
+    \label{fig:link-clearance}
+\end{figure}
+
+To evaluate sightline risk locally in $\mathcal F_{i,k}$, robot~$i$ projects each LiDAR return $q\in\mathcal P_{i,k}^{\mathrm{obs}}$ onto the estimated neighbor segment $[0,\hat p_{ij,k}]$ ($\hat d_{ij,k}=\|\hat p_{ij,k}\|_2$):
+\begin{equation}
+    \begin{aligned}
+        \lambda_{ij}(q) &= \clip_{[0,1]}\!\left(\frac{q^\top \hat p_{ij,k}}{\hat d_{ij,k}^2}\right),\\
+        d_{\mathrm{seg}}(q,\hat p_{ij,k}) &= \bigl\|q-\lambda_{ij}(q)\hat p_{ij,k}\bigr\|_2.
+    \end{aligned}
+    \label{eq:point-to-segment}
+\end{equation}
+Partitioning returns by the link unit normal $e_{ij}^\perp=[-\hat p_{ij,y},\hat p_{ij,x}]^\top/\hat d_{ij,k}$ yields the left and right clearances $(c_{ij,k}^+,c_{ij,k}^-)$, overall LiDAR clearance $c_{ij,k}=\min_{q\in\mathcal P_{i,k}^{\mathrm{obs}}}d_{\mathrm{seg}}(q,\hat p_{ij,k})=d_{\mathrm{seg}}(q_{ij,k}^\star,\hat p_{ij,k})$, critical projection ratio $\lambda_{ij,k}^\star=\lambda_{ij}(q_{ij,k}^\star)$, and unit outward normal $n_{ij,k}^{\mathrm{occ}}$ pointing from $q_{ij,k}^\star$ toward the link, as shown in Fig.~\ref{fig:link-clearance}.
+
+Without preassigned tree edges, robot~$i$ must decide locally which visible links to maintain and which chords can be released behind corners. In $180^\circ$ hairpin turns (Fig.~\ref{fig:lgg}(a)), two robots $(i,0)$ on opposite sides of a thin wall can have a small Euclidean distance while their sightline is nearly blocked, so a classical Euclidean Gabriel test~\cite{gabriel1969new} fails to release $(i,0)$. We therefore evaluate a dimensionless LoS stress $s_{uv}$ for any pair $(u,v)$ observed by robot~$i$ ($\hat p_{ii,k}=0$):
+\begin{equation}
+    s_{uv} = \smax_\kappa\!\left(\frac{\hat d_{uv}}{R_{\mathrm{des}}},\,\frac{[r_{\mathrm{buf}}-c_{uv}]_+}{r_{\mathrm{buf}}-r_{\mathrm{LoS,thr}}}\right) + \eta_s\frac{\hat d_{uv}}{R_{\mathrm{des}}},
+    \label{eq:stress}
+\end{equation}
+where $\hat d_{uv}=\|\hat p_{iv}-\hat p_{iu}\|_2$, $c_{uv}$ is the minimum clearance from local LiDAR returns and third-robot cylinders to $[\hat p_{iu},\hat p_{iv}]$, $\smax_\kappa(a,b)=\kappa^{-1}\ln(e^{\kappa a}+e^{\kappa b})$ ($\kappa=18$) smoothly upper-bounds $\max(a,b)$, $R_{\mathrm{des}}<\tilde R_c:=R_c-2\bar d$ and $r_{\mathrm{buf}}>r_{\mathrm{LoS,thr}}:=r_{\mathrm{LoS}}+2\bar d$ are comfort buffers, and $\eta_s=0.15$ breaks ties by length in open space.
+
+\begin{figure}[!t]
+    \centering
+    \includegraphics[width=.99\columnwidth]{figure/fig3_lgg_mechanism_en.pdf}
+    \caption{Stateless smooth LoS-Gabriel relaxation. (a)~For two visible neighbors $k$ and $0$ within $R_s\geq R_c$, bridge $[p_k,p_0]$ lies inside $B(p_i,R_s)$ and any intruding obstacle has a visible first ray hit $z_0$ (Lemma~\ref{lem:triangle}); rising baffle-tip stress $s_{i0}$ triggers corner witness~$k$. (b)~Cubic Hermite relaxation weight $w_{ij}$ versus stress drop $\Delta s$, guaranteeing $w_{i,j^\star}=1$ on the minimum-stress neighbor and preserving global connected components by finite stress induction (Theorem~\ref{thm:lgg}).}
+    \label{fig:lgg}
+\end{figure}
+
+For link $(i,j)$, a visible third teammate $m\in\mathcal N_i(x_k)\setminus\{j\}$ forms a two-hop bridge $(i,m)$--$(m,j)$ of stress $s_{imj}^{\mathrm{br}}=\smax_\kappa(s_{im},s_{mj})$. Using the $C^1$ cubic Hermite step $\sstep(z)=z_c^2(3-2z_c)$ with $z_c=\clip_{[0,1]}(z)$, margin $\delta_s>0$, transition width $\tau_s>0$, and safety ceiling $s_{\mathrm{safe}}<1$, we define the stateless Gabriel weight
+\begin{equation}
+    \begin{aligned}
+        \phi_{ijm} &= \sstep\!\left(\frac{s_{ij}-s_{imj}^{\mathrm{br}}-\delta_s}{\tau_s}\right)\sstep\!\left(\frac{s_{\mathrm{safe}}-s_{imj}^{\mathrm{br}}}{\tau_s}\right),\\
+        w_{ij,k} &= \chi_{ij,k}\prod_{m\in\mathcal N_i(x_k)\setminus\{j\}}(1-\phi_{ijm}) \in [0,1],
+    \end{aligned}
+    \label{eq:wlgg}
+\end{equation}
+where $\chi_{ij,k}$ equals $1$ when $j\in\mathcal N_i(x_k)$, $0.5$ during brief body-occlusion coasting, and $0$ otherwise. Equation~\eqref{eq:wlgg} uses only norms and inner products in $\mathcal F_{i,k}$ and stores no topological state across steps.
+
+\begin{lemma}[Local Triangle Visibility]
+\label{lem:triangle}
+Let $\mathcal S_i=\{q\in\mathcal W:[p_i,q]\cap\mathcal O=\emptyset,\ \|q-p_i\|_2\leq R_s\}$ be robot~$i$'s unoccluded star-shaped sensing region with $R_s\geq R_c$. For any two visible teammates $m,j$ ($[p_i,p_m],[p_i,p_j]\subset\mathcal S_i$), segment $[p_m,p_j]$ lies inside disk $B(p_i,R_s)$, and $[p_m,p_j]\cap\mathcal O=\emptyset$ if and only if $[p_m,p_j]\subset\mathcal S_i$. Any obstacle boundary point inside $\triangle p_i p_m p_j$ closest to $[p_m,p_j]$ has an unoccluded ray intersection from $p_i$ within range $R_s$.
+\end{lemma}
+\begin{IEEEproof}
+Since $\|p_m-p_i\|_2\leq R_s$ and $\|p_j-p_i\|_2\leq R_s$, convexity of $B(p_i,R_s)$ implies $[p_m,p_j]\subset B(p_i,R_s)$. If $z\in\mathcal O$ intersects $[p_m,p_j]$ (or minimizes distance to $[p_m,p_j]$ inside $\triangle p_i p_m p_j$), tracing segment $[p_i,z]$ from $p_i$ meets a first obstacle boundary point $z_0\in\partial\mathcal O$ at distance $\|z_0-p_i\|_2\leq\|z-p_i\|_2\leq R_s$ with $[p_i,z_0)\cap\mathcal O=\emptyset$ and $\dist(z_0,[p_m,p_j])\leq\dist(z,[p_m,p_j])$. Hence no obstacle can block $[p_m,p_j]$ without entering robot~$i$'s unoccluded sensing field.
+\end{IEEEproof}
+
+\begin{theorem}[Connectivity Equivalence of the Gabriel Subgraph]
+\label{thm:lgg}
+Under exact local geometry ($\delta_p=\delta_{\mathrm{ray}}=0$) with $\delta_s>0$ and $s_{\mathrm{safe}}$ chosen such that $s_{uv}\leq s_{\mathrm{safe}}\implies (u,v)\in\mathcal E(x_k)$, define the active subgraph $G_{\mathrm{LGG}}(x_k)=(\mathcal V,\mathcal E_{\mathrm{LGG}}(x_k))$ by $\mathcal E_{\mathrm{LGG}}(x_k)=\{(i,j)\in\mathcal E(x_k):w_{ij,k}>0\}$. Then:
+\begin{enumerate}
+    \item For every robot $i$ with $\mathcal N_i(x_k)\neq\emptyset$, its minimum-stress neighbor $j^\star=\argmin_{j\in\mathcal N_i(x_k)}s_{ij}$ satisfies $w_{i,j^\star,k}=1$.
+    \item $G_{\mathrm{LGG}}(x_k)$ has the exact same connected components as $G(x_k)$; in particular, every follower reaches Leader~$0$ in $G_{\mathrm{LGG}}(x_k)$ if and only if $x_k\in\mathcal C_{\mathrm{root}}$.
+\end{enumerate}
+\end{theorem}
+\begin{IEEEproof}
+For $j^\star=\argmin_{j\in\mathcal N_i(x_k)}s_{ij}$ and any $m\neq j^\star$, $s_{imj^\star}^{\mathrm{br}}\geq \max(s_{im},s_{mj^\star})\geq s_{im}\geq s_{ij^\star}$, so $s_{ij^\star}-s_{imj^\star}^{\mathrm{br}}-\delta_s\leq -\delta_s<0$, giving $\phi_{ij^\star m}=0$ and $w_{i,j^\star,k}=1$. Next, $\mathcal E_{\mathrm{LGG}}(x_k)\subseteq\mathcal E(x_k)$, so connectivity of $G_{\mathrm{LGG}}$ implies connectivity of $G$. Conversely, order all edges of $\mathcal E(x_k)$ in non-increasing order of stress. Any removed edge $(i,j)\in\mathcal E(x_k)\setminus\mathcal E_{\mathrm{LGG}}(x_k)$ has $w_{ij,k}=0$, so some witness $m$ satisfies $\phi_{ijm}=1$. By~\eqref{eq:wlgg} and Lemma~\ref{lem:triangle}, $s_{imj}^{\mathrm{br}}\leq s_{\mathrm{safe}}$ implies $(i,m),(m,j)\in\mathcal E(x_k)$, while $\max(s_{im},s_{mj})\leq s_{imj}^{\mathrm{br}}\leq s_{ij}-\delta_s-\tau_s<s_{ij}$. Replacing each removed edge inductively from highest to lowest stress by a two-hop path of strictly lower stresses preserves all connected components.
+\end{IEEEproof}
+
+\subsection{Local and Root-Connectivity Constraints}
+\label{sec:constraints}
+
+Let $d_{i,k}^{\mathrm{obs}}=\min_{q\in\mathcal P_{i,k}^{\mathrm{obs}}}\|q\|_2$ be the distance to the closest LiDAR return, and let $d_{i,k}^{\mathrm{col}}=\min_{j\in\mathcal N_i(x_k)}\max(\hat d_{ij,k}-2\delta_p,0)$ be the conservative distance to the closest visible teammate (taking $R_s$ if the set is empty). With shrunk thresholds $r_{\mathrm{obs}}=r+\delta_{\mathrm{obs}}$, $d_{\min}=2r+\delta_{\mathrm{col}}$, $r_{\mathrm{rng}}=\tilde R_c-\delta_p$, and $r_{\mathrm{occ}}=r_{\mathrm{LoS,thr}}+\delta_p+\delta_{\mathrm{ray}}$, we express local collision avoidance and Gabriel link maintenance through four constraints $h_i^{(1)},\ldots,h_i^{(4)}$ clipped to $[-1.5,1.5]$:
+\begin{equation}
+    h_i^{(1)} = \frac{r_{\mathrm{obs}}-d_{i,k}^{\mathrm{obs}}}{r_{\mathrm{obs}}},\qquad
+    h_i^{(2)} = \frac{d_{\min}-d_{i,k}^{\mathrm{col}}}{d_{\min}},
+    \label{eq:h-avoid}
+\end{equation}
+\begin{equation}
+    \begin{aligned}
+        h_i^{(3)} &= \max_{j\neq i}\!\left[w_{ij,k}\frac{\hat d_{ij,k}-r_{\mathrm{rng}}}{r_{\mathrm{rng}}} - (1-w_{ij,k})\right],\\
+        h_i^{(4)} &= \max_{j\neq i}\!\left[w_{ij,k}\frac{r_{\mathrm{occ}}-c_{ij,k}}{r_{\mathrm{occ}}} - (1-w_{ij,k})\right].
+    \end{aligned}
+    \label{eq:h-los}
+\end{equation}
+When $w_{ij,k}=1$,~\eqref{eq:h-los} enforces $\hat d_{ij,k}\leq r_{\mathrm{rng}}$ and $c_{ij,k}\geq r_{\mathrm{occ}}$; as a witness relaxes $w_{ij,k}\to 0$, that link's term drops smoothly to $-1$.
+
+During centralized training, local link terms alone provide weak long-horizon credit when two branches split around an obstacle. Using true simulator positions and true clearance $D_{uv,k}=d_{\mathrm{LoS}}(p_{u,k},p_{v,k};\mathcal O)$ during offline training only, define the shrunk pairwise edge violation
+\begin{equation}
+    e_{uv}(x_k) = \max\!\left(\frac{d_{uv,k}-\tilde R_c}{\tilde R_c},\,\frac{r_{\mathrm{LoS,thr}}-D_{uv,k}}{r_{\mathrm{LoS,thr}}}\right),
+    \label{eq:edge-viol}
+\end{equation}
+and define a fifth global root-connectivity bottleneck constraint $h_0^{(5)}=-1$ and, for each follower $i\in\mathcal V_F$,
+\begin{equation}
+    h_i^{(5)}(x_k) = \min_{\mathcal P_{i\leadsto 0}}\ \max_{(u,v)\in\mathcal P_{i\leadsto 0}} e_{uv}(x_k),
+    \label{eq:h-root}
+\end{equation}
+computed exactly in $N-2$ steps of $(\min,\max)$ dynamic programming from Robot~$0$. By construction, $\max_{i\in\mathcal V_F}h_i^{(5)}(x_k)\leq 0$ holds if and only if every follower has a path to Leader~$0$ whose edges satisfy $d_{uv,k}\leq \tilde R_c$ and $d_{\mathrm{LoS}}(p_{u,k},p_{v,k};\mathcal O)\geq r_{\mathrm{LoS,thr}}$.
+
+\subsection{Cost Function and Constrained Optimal Control Problem}
+\label{sec:objective}
+
+To guide Leader~$0$ around nonconvex walls and blind pockets while encouraging followers to maintain comfortable sightline margins before constraints saturate, let $J_{\mathrm{geo}}(p)$ denote the clearance-penalized geodesic distance to $p_{\mathrm{goal}}$ on $\mathcal W\setminus\mathcal O$, and let $\bar w_{ij,k}=\tfrac{1}{2}(w_{ij,k}+w_{ji,k})$. Paralleling the buffered LoS stage cost of homogeneous tree navigation, the team cost $l(x_k,u_k)=l_{\mathrm{task}}(x_k,u_k)+l_{\mathrm{vel}}(x_k)+l_{\mathrm{LoS}}(x_k)$ combines geodesic progress, Gabriel-weighted follower cohesion, near-goal braking, and quadratic link buffer penalties above $R_{\mathrm{des}}$ and below $r_{\mathrm{buf}}$:
+\begin{equation}
+    \begin{aligned}
+        l_{\mathrm{task}}(x_k,u_k) &= \frac{w_L}{L}\bigl(0.65\,J_{\mathrm{geo}}(p_{0,k})+0.50\,\|p_{0,k}-p_{\mathrm{goal}}\|_2\bigr)\\
+        &\quad + \frac{w_F}{N-1}\sum_{i\in\mathcal V_F}\frac{[J_{\mathrm{geo}}(p_{i,k})-0.55]_+}{L}\\
+        &\quad + w_{\mathrm{coh}}\bar d_{\mathrm{LGG},k} + \frac{w_u}{N}\sum_{i\in\mathcal V}\frac{\|u_{i,k}\|_2^2}{a_{\max}^2},\\
+        l_{\mathrm{LoS}}(x_k) &= \frac{1}{Z_k}\sum_{i<j}\bar w_{ij,k}\!\left(w_{\mathrm{dist}}\!\left[\frac{d_{ij,k}-R_{\mathrm{des}}}{\tilde R_c-R_{\mathrm{des}}}\right]_+^2\right.\\
+        &\quad\left. +\, w_{\mathrm{occ}}\!\left[\frac{r_{\mathrm{buf}}-D_{ij,k}}{r_{\mathrm{buf}}-r_{\mathrm{LoS,thr}}}\right]_+^2\right),
+    \end{aligned}
+    \label{eq:stage-cost}
+\end{equation}
+where $Z_k=\max(\sum_{i<j}\bar w_{ij,k},1)$, $D_{ij,k}=d_{\mathrm{LoS}}(p_{i,k},p_{j,k};\mathcal O)$, $\bar d_{\mathrm{LGG},k}$ is the $\bar w_{ij,k}$-weighted mean link length normalized by $R_{\mathrm{des}}$, and $l_{\mathrm{vel}}(x_k)$ damps robot velocities inside the goal gathering zone. Weighting $l_{\mathrm{LoS}}$ and $\bar d_{\mathrm{LGG},k}$ by $\bar w_{ij,k}$ removes penalties on chords that have already been smoothly handed off to a corner relay.
+
+Given initial distribution $\rho_0$, horizon $K$, and discount factor $\gamma_d\in(0,1)$, we seek a leader policy $\mu_{\theta_L}$ and a shared follower policy $\mu_{\theta_F}$ solving
+\begin{equation}
+    \begin{aligned}
+        \min_{\theta_L,\theta_F}\quad &\mathbb E_{x_0\sim\rho_0}\!\left[\sum_{k=0}^{K-1}\gamma_d^k\,l(x_k,u_k)\right]\\
+        \text{s.t.}\quad &u_{0,k}=\mu_{\theta_L}(o_{0,k}),\quad u_{i,k}=\mu_{\theta_F}(o_{i,k})\ \forall i\in\mathcal V_F,\\
+        &u_{i,k}\in\mathcal U,\quad h_i^{(m)}\leq 0,\ \forall i\in\mathcal V,\ m\in\{1,\ldots,5\}.
+    \end{aligned}
+    \label{eq:opt}
+\end{equation}
+
+% =============================================================================
+% IV. DECENTRALIZED HETEROGENEOUS NAVIGATION
+% =============================================================================
+\section{Decentralized Heterogeneous Navigation}
+\label{sec:method}
+
+\subsection{Overview of \method{}}
+\label{sec:overview}
+
+\begin{figure*}[!t]
+    \centering
+    \includegraphics[width=.97\textwidth]{figure/fig4_framework_en.pdf}
+    \caption{Overview of \method{}. Each robot estimates relative neighbor states $(\hat p_{ij},\hat v_{ij})$ and smooth Gabriel weights $w_{ij}\in[0,1]$ in its rotating body frame $\mathcal F_i$ without wireless communication or compass alignment. The asymmetric local graph ($M_g=25$ slots) hard-masks goal waypoints on blind followers ($g_{\mathrm{wp}}=\mathbb I_{\{i=0\}}$) and encodes 13-component edge features combining relative motion, anonymous role and Gabriel weight, and dual-side LiDAR clearance. Decoupled leader and follower graph policies $(\mu_{\theta_L},\mu_{\theta_F})$ run onboard without online QP filters; the lower purple module runs only during offline CTDE training. Time indices are omitted.}
+    \label{fig:framework}
+\end{figure*}
+
+Fig.~\ref{fig:framework} summarizes our framework. During execution, each robot operates strictly in its own body frame $\mathcal F_{i,k}$ without wireless packets. From its camera detections, gyro increment, and 2-D LiDAR scan, robot~$i$ updates the $\alpha$-$\beta$ relative-state filter~\eqref{eq:observer}, extracts dual-side link clearances~\eqref{eq:point-to-segment}, and evaluates the stateless Gabriel weights $w_{ij,k}$ in~\eqref{eq:wlgg}. Leader~$0$ additionally extracts near and far lookahead waypoints along steepest descent of $J_{\mathrm{geo}}$ and rotates them into $\mathcal F_{0,k}$, whereas followers receive zero waypoint inputs.
+
+Because Leader~$0$ (waypoint tracking and tail-chain pacing) and followers (anonymous multi-hop relaying and obstacle symmetry breaking) act under asymmetric information, they execute separate Graph Transformer policies $\mu_{\theta_L}$ and $\mu_{\theta_F}$. During offline centralized training with decentralized execution (CTDE), a geodesic-informed centralized critic estimates team cost advantages, and a five-head barrier critic estimates constraint values for~\eqref{eq:h-avoid}--\eqref{eq:h-root}. Both critics are discarded after training.
+
+\subsection{Sufficient Conditions for Safety and Continuous-Time Root Connectivity}
+\label{sec:dgcbf-cert}
+
+Let $\widehat V_i^{(m)}$ denote the raw $m$-th head output of the barrier critic for robot~$i$ ($m\in\{1,\ldots,5\}$), and write $h=h_i^{(m)}$ for the corresponding constraint value. We parameterize each barrier candidate using smooth upper domination:
+\begin{equation}
+    B^{(m)}(o_i) = h + \frac{1}{\tau}\log\!\left(1+\exp\!\bigl(\tau(\widehat V_i^{(m)}-h)\bigr)\right),
+    \label{eq:upper-barrier}
+\end{equation}
+with $\tau=20$. Because the log-sum-exp term is nonnegative, $B^{(m)}(o_i)\geq h_i^{(m)}$ holds identically regardless of critic approximation error. Taking $B(o_i)=\max_{1\leq m\leq 5}B^{(m)}(o_i)$ defines the safe invariant set $\mathcal C_B$ in~\eqref{eq:dgcbf-set}.
+
+\begin{theorem}[Collision Avoidance and Continuous-Time Root Connectivity]
+\label{thm:invariance}
+Suppose the threshold margins satisfy $\delta_{\mathrm{obs}}\geq \bar d$, $\delta_{\mathrm{col}}\geq 2\bar d$, $\tilde R_c\leq R_c-2\bar d$, and $r_{\mathrm{LoS,thr}}\geq r_{\mathrm{LoS}}+2\bar d$, and the observer and LiDAR bounds $\|\hat p_{ij,k}-R(\psi_{i,k})^\top(p_{j,k}-p_{i,k})\|_2\leq \delta_p$ and $d_{i,k}^{\mathrm{obs}}-\dist(p_{i,k},\mathcal O)\leq 0$ hold on $\mathcal C_B$. If $x_0\in\mathcal C_B$ and, for every robot $i\in\mathcal V$ and head $m\in\{1,\ldots,5\}$, the closed-loop trajectory satisfies
+\begin{equation}
+    B^{(m)}(o_{i,k+1}) \leq (1-\gamma)B^{(m)}(o_{i,k}),
+    \label{eq:component-barrier}
+\end{equation}
+for some $\gamma\in(0,1)$ and all $k\in\{0,\ldots,K-1\}$, then the continuous-time trajectory satisfies $x(t)\in\mathcal C_{\mathrm{safe}}\cap\mathcal C_{\mathrm{root}}$ for all $t\in[0,K\Delta t]$.
+\end{theorem}
+\begin{IEEEproof}
+Induction on~\eqref{eq:component-barrier} with $x_0\in\mathcal C_B$ and upper domination~\eqref{eq:upper-barrier} yields $h_i^{(m)}\leq B^{(m)}(o_{i,k})\leq 0$ for all $k$, $i$, and $m$. Fix any interval $t\in[t_k,t_{k+1}]$. From $h_i^{(1)}\leq 0$ and~\eqref{eq:max-step-disp}, $\dist(p_i(t),\mathcal O)\geq \dist(p_{i,k},\mathcal O)-\bar d\geq r+\delta_{\mathrm{obs}}-\bar d\geq r$. For any robot pair $(i,j)$, if $j\in\mathcal N_i(x_k)$, then $h_i^{(2)}\leq 0$ gives $d_{ij,k}\geq \hat d_{ij,k}-\delta_p\geq 2r+\delta_{\mathrm{col}}$, while an unoccluded pair outside $R_s$ satisfies $d_{ij,k}>R_s>2r+\delta_{\mathrm{col}}$; hence $d_{ij}(t)\geq d_{ij,k}-2\bar d\geq 2r$. Finally, $h_i^{(5)}(x_k)\leq 0$ for all $i\in\mathcal V_F$ implies the existence of a spanning tree $\mathcal T_k$ rooted at Robot~$0$ whose every edge $(u,v)\in\mathcal T_k$ satisfies $d_{uv,k}\leq \tilde R_c$ and $d_{\mathrm{LoS}}(p_{u,k},p_{v,k};\mathcal O)\geq r_{\mathrm{LoS,thr}}$. Over $t\in[t_k,t_{k+1}]$, triangle inequality and convexity of the Euclidean norm give $d_{uv}(t)\leq d_{uv,k}+2\bar d\leq R_c$ and $d_{\mathrm{LoS}}(p_u(t),p_v(t);\mathcal O)\geq r_{\mathrm{LoS,thr}}-\bar d\geq r_{\mathrm{LoS}}$, so $\mathcal T_k\subseteq\mathcal E(x(t))$ throughout $[t_k,t_{k+1}]$. Thus $x(t)\in\mathcal C_{\mathrm{safe}}\cap\mathcal C_{\mathrm{root}}$.
+\end{IEEEproof}
+
+\subsection{Asymmetric Local Graph and Heterogeneous Policies}
+\label{sec:local-graph}
+
+\emph{Local graph:}
+At each step, robot~$i$ builds a fixed-capacity local star graph of $M_g=25$ slots in $\mathcal F_{i,k}$: one ego node, two waypoint nodes (near lookahead $\Delta p_{0,k}^{\mathrm{wp1}}$ at $0.55$\,m and far lookahead $\Delta p_{0,k}^{\mathrm{wp2}}$ at $1.30$\,m along steepest descent of $J_{\mathrm{geo}}$, gated by $g_{\mathrm{wp}}=\mathbb I_{\{i=0\}}$ so all goal pathways are identically zero on blind followers), up to $M_{\mathrm{nbr}}=8$ anonymous tracked neighbors prioritized by $\hat d_{ij,k}-4w_{ij,k}$, and up to $M_{\mathrm{ray}}=14$ LiDAR returns formed by the union of the $K_{\mathrm{obs}}=8$ returns closest to robot~$i$ and the $K_{\mathrm{LoS}}=2$ returns closest to each active Gabriel link ($w_{ij,k}>0.25$). As shown in Fig.~\ref{fig:link-clearance}, including link-nearest returns captures protruding baffle corners before they sever a sightline, even when a nearby wall saturates all eight ego-nearest slots.
+
+\emph{Edge features:}
+For each tracked neighbor~$j$, robot~$i$ forms the 13-dimensional body-frame edge vector shown in Fig.~\ref{fig:framework}:
+\begin{equation}
+    \begin{aligned}
+        e_{ij,k} = \bigl[&\hat p_{ij,k}^\top,\,\hat v_{ij,k}^\top,\,\hat d_{ij,k},\,\rho_j,\,w_{ij,k},\,0,\\
+        &c_{ij,k}^+,\,c_{ij,k}^-,\,\lambda_{ij,k}^\star,\,(n_{ij,k}^{\mathrm{occ}})^\top\bigr]^\top \in \mathbb R^{13},
+    \end{aligned}
+    \label{eq:edge-feat}
+\end{equation}
+where the zero placeholder keeps input dimensions identical to the directed-tree baseline (\rwpc{}). Ego features $\xi_{i,k}\in\mathbb R^8$ concatenate body-frame velocity, waypoint vectors (zeroed on followers), continuous Gabriel degree $\clip_{[0,1.5]}(\tfrac{1}{3}\sum_j w_{ij,k})$, and direct leader visibility $\mathbb I_{\{0\in\mathcal N_i(x_k)\}}$.
+
+\emph{Attention gates:}
+Let $R_1=R_s-2\bar d-\delta_p$ and $R_0<R_1$, and define the cosine cutoff $\sigma(d)=1$ for $d\leq R_0$, $0$ for $d\geq R_1$, and $\tfrac{1}{2}[1+\cos(\pi(d-R_0)/(R_1-R_0))]$ on $(R_0,R_1)$. Each neighbor token~$j$ is weighted in multi-head graph attention~\cite{zhang2025dgppo} by
+\begin{equation}
+    \begin{aligned}
+        g_{ij,k} &= \eta_{ij,k} + (1-\eta_{ij,k})\sigma(\hat d_{ij,k}),\\
+        \eta_{ij,k} &= \max\bigl(\rho_j\sigma(\hat d_{ij,k}),\,w_{ij,k}\bigr).
+    \end{aligned}
+    \label{eq:gate}
+\end{equation}
+Unrelaxed Gabriel relays ($w_{ij,k}=1$) receive unit weight without distance attenuation, whereas fully relaxed non-leader neighbors ($w_{ij,k}=0,\rho_j=0$) taper smoothly to zero before reaching $R_s$.
+
+\begin{proposition}[Neighbor Changes at the Sensing Boundary]
+\label{prop:boundary}
+Suppose $h_i^{(3)}\leq 0$ and $r_{\mathrm{rng}}<R_0<R_1$. Any unrelaxed neighbor with $w_{ij,k}=1$ satisfies $\hat d_{ij,k}\leq r_{\mathrm{rng}}<R_0$ and remains strictly inside $R_s$ at step $k+1$. Conversely, any robot crossing the sensing boundary $R_s$ between steps $k$ and $k+1$ has $\hat d_{ij}\geq R_1$, satisfies $s_{ij}>s_{\mathrm{safe}}$ and $\sigma(\hat d_{ij})=0$, and therefore enters or leaves the attention aggregation with zero weight $g_{ij}=0$ if no positive-gate node is displaced.
+\end{proposition}
+\begin{IEEEproof}
+When $w_{ij,k}=1$, $h_i^{(3)}\leq 0$ gives $\hat d_{ij,k}\leq r_{\mathrm{rng}}$, so $d_{ij,k+1}\leq r_{\mathrm{rng}}+\delta_p+2\bar d=\tilde R_c+2\bar d\leq R_c<R_s$. A robot outside $R_s$ at either $k$ or $k+1$ has true distance at least $R_s-2\bar d$ and estimated distance $\hat d_{ij}\geq R_s-2\bar d-\delta_p=R_1$ at the observed sample, giving $\sigma(\hat d_{ij})=0$ and $w_{ij}=0$ outside $\tilde R_c$, so $g_{ij}=0$ in~\eqref{eq:gate}.
+\end{IEEEproof}
+
+\emph{Decoupled policies and training:}
+Leader~$0$ and followers $\mathcal V_F$ use separate 2-layer, 4-head Graph Transformer actors $\mu_{\theta_L}$ and $\mu_{\theta_F}$ of width $d=64$, each running in $\mathcal O(M_g^2 d + M_g d^2)$ operations per robot independent of $N$. During offline training, each iteration collects a stochastic rollout to update $(\theta_L,\theta_F)$ and the centralized cost critic $V_\phi^l(x_k)$, alongside a deterministic rollout to fit the five barrier heads $B_\psi^{(1:5)}$ against discounted max-Bellman targets~\cite{fisac2019bridging,zhang2025dgppo}. As in DGPPO, we apply a smooth safe-interior floor of $-0.22$ to barrier estimates, mask a robot's task advantage whenever any head has positive barrier residual near the boundary, and anneal the barrier penalty weight $\nu$ from $6$ to $12$ and $24$ at $50\%$ and $75\%$ of training.
+
+% =============================================================================
+% V. SIMULATION EXPERIMENTS
+% =============================================================================
+\section{Simulation Experiments}
+\label{sec:experiments}
+
+We evaluated whether a single goal-informed leader could guide communication-free blind followers to a target gathering zone without collisions or loss of continuous-time root connectivity. We first compared five zero-communication controllers across three four-robot environments, then tested zero-shot robustness as pillar density increased and passage slits narrowed, and finally evaluated zero-shot transfer of the four-robot policies to six- and eight-robot teams.
+
+\subsection{Experimental Setup}
+\label{sec:setup}
+
+\begin{table}[!t]
+\centering
+\caption{Physical Arena, Sensor, and Training Parameters}
+\label{tab:training}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{@{}lr@{}}
+\toprule
+Parameter & Value \\
+\midrule
+Workspace $L\times L$, robot radius $r$, step $\Delta t$ & $4.0\times 4.0$\,m, $0.10$\,m, $0.05$\,s \\
+Speed and acceleration limits $(v_{\max},a_{\max})$ & $0.68$\,m/s, $4.2$\,m/s$^2$ \\
+Sensing range $R_s$, LoS range $R_c$, beams $N_{\mathrm{ray}}$ & $2.00$\,m, $1.72$\,m, $64$ \\
+Physical and shrunk LoS clearance $(r_{\mathrm{LoS}},r_{\mathrm{LoS,thr}})$ & $0.025$\,m, $0.065$\,m \\
+Comfort buffers $(R_{\mathrm{des}},r_{\mathrm{buf}})$ & $1.22$\,m, $0.240$\,m \\
+Camera and gyro noise bounds $(\bar w_p,\bar w_{\mathrm{gyro}})$ & $0.012$\,m, $0.015$\,rad/s \\
+Observer gains $(\alpha,\beta)$, bounds $(\delta_p,\bar d)$ & $(0.65,0.30)$, $(0.0182,0.0393)$\,m \\
+Gabriel parameters $(\delta_s,\tau_s,s_{\mathrm{safe}})$ & $(0.10,0.08,0.96)$ \\
+Graph layers, attention heads, hidden width $d$ & $2,\,4,\,64$ \\
+Parallel environments $\times$ horizon $(B\times K)$ & $128\times 320$ \\
+PPO epochs, minibatches, actor / critic learning rates & $2,\,16,\,3\times 10^{-4} / 10^{-3}$ \\
+Barrier decay $\gamma$, target discount, schedule $\nu$ & $0.30,\,0.95,\,6\to 12\to 24$ \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\emph{Robot and sensor models:}
+All parameters are listed in Table~\ref{tab:training}, matching the physical \texttt{LEAP\_ROS} ground-robot scale ($0.20$\,m diameter in a $4.0\times 4.0$\,m arena). Initial body headings were drawn uniformly from $\psi_{i,0}\sim\mathcal U[-\pi,\pi)$. Collisions and physical multi-hop root connectivity (via breadth-first search on $\mathcal E(x(t))$ from Leader~$0$) were checked across $\Delta t/2$ continuous-time substeps, including non-endpoint teammate cylinder occlusion ($0.85r$) on camera detections.
+
+\emph{Training:}
+We trained \method{} (240 updates) and the hysteretic directed-tree learning baseline \rwpc{} (520 updates) in JAX and Flax on a single NVIDIA RTX~5080 GPU using a mixed four-robot curriculum: $45\%$ \texttt{DenseForest} (up to $13$ non-overlapping circular pillars with inter-pillar slit gap $\geq 0.52$\,m), $35\%$ \texttt{DoubleBend} (two overlapping horizontal baffles forming two $180^\circ$ hairpin turns), and $20\%$ \texttt{CulDeSacT} (a central T-junction pocket blocking direct start-to-goal motion). All evaluations used deterministic actions without fine-tuning or online safety filters.
+
+\emph{Baselines:}
+Because communication-based LoS planners such as Realm~\cite{bai2025realm,bai2026polygonal} require wireless polygon exchange and shared coordinates, we compared five strictly zero-communication methods operating under identical onboard sensors:
+1)~\emph{Static-Star + 2-D CBF}, an analytical leader--follower controller preserving initial one-hop links to Leader~$0$ via an online 2-D CBF filter;
+2)~\emph{Non-Exclusive RWPC + 2-D CBF}, root-witnessed parent switching without intermediate bridge exclusion or leader escort latches;
+3)~\emph{Patched Analytical RWPC + 2-D CBF}, combining hysteretic exclusive parent switching, dual capture/peel thresholds, and online 2-D CBF projection without learning;
+4)~\rwpc{}, pairing the 160-line hysteretic boolean directed-tree automaton (leaf-only peeling, dual thresholds, staggered coasting timers, and upstream velocity trace) with our heterogeneous dual-policy Graph Transformer and five-head DGCBF; and
+5)~\method{}, our stateless smooth Gabriel formulation~\eqref{eq:stress}--\eqref{eq:wlgg} with zero topological memory and zero online QP filter.
+
+\emph{Evaluation:}
+An episode achieved \emph{team arrival} (\emph{Reach}) if Leader~$0$ entered within $0.18$\,m of $p_{\mathrm{goal}}$ and all followers gathered within $R_{\mathrm{gather}}$ before horizon $K$; \emph{Safe} required zero robot--obstacle and inter-robot collisions; \emph{All-Time Root-LoS} required $x(t)\in\mathcal C_{\mathrm{root}}$ at every substep; and \emph{Joint Success} required arrival, safety, and all-time root connectivity simultaneously. We also recorded the \emph{Gabriel equivalence rate} at which $G_{\mathrm{LGG}}(x_k)$ and $G(x_k)$ shared identical root connectivity.
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.88\textwidth]{figure/fig_lgg_3scenes.png}
+\caption{Closed-loop four-robot trajectories of \method{} in three unseen layouts ($1$ informed leader $L_0$ and $3$ anonymous blind followers $F_1$--$F_3$, zero wireless communication, zero online QP filter). Top: trajectories, intermediate active Gabriel subgraphs (cyan dashed), and final gathered configurations (green solid). Bottom: smooth Gabriel weights $w(L_0,F_j)\in[0,1]$ and global root-connectivity bottleneck $\max_i h_i^{(5)}(t)\leq 0$.}
+\label{fig:3scenes}
+\end{figure*}
+
+\begin{table*}[!t]
+\centering
+\caption{Closed-Loop Four-Robot Navigation Across Three Obstacle Environments (Zero Wireless Communication)}
+\label{tab:main3scenes}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lcccccccc@{}}
+\toprule
+Method & Online QP & Topological State & \texttt{DenseForest} & \texttt{DoubleBend} & \texttt{CulDeSacT} & Mean Joint (\%) & Safe (\%) & Root-LoS Ep/Step (\%) \\
+\midrule
+Static-Star + 2-D CBF & Yes & Fixed Star & $80.0$ & $0.0$ & $0.0$ & $26.7$ & $100.0$ & $100.0 / 100.0$ \\
+Non-Exclusive RWPC + 2-D CBF & Yes & Boolean Latch & $30.0$ & $0.0$ & $0.0$ & $10.0$ & $100.0$ & $100.0 / 100.0$ \\
+Patched Analytical RWPC + 2-D CBF & Yes & Hysteretic Tree & $90.0$ & $100.0$ & $100.0$ & $96.7$ & $100.0$ & $100.0 / 100.0$ \\
+\rwpc{} (520 updates) & \textbf{No} & Hysteretic Tree & $\mathbf{100.0}$ & $\mathbf{100.0}$ & $\mathbf{100.0}$ & $\mathbf{100.0}$ & $\mathbf{100.0}$ & $\mathbf{100.0 / 100.0}$ \\
+\textbf{\method{} (240 updates)} & \textbf{No} & \textbf{Stateless ($0$\,B)} & $\mathbf{100.0}$ & $\mathbf{100.0}$ & $\mathbf{100.0}$ & $\mathbf{100.0}$ & $\mathbf{100.0}$ & $\mathbf{100.0 / 100.0}$ \\
+\bottomrule
+\end{tabular}%
+}
+\end{table*}
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.95\textwidth]{figure/fig_quant_analysis.pdf}
+\caption{Training convergence, obstacle-density stress sweep, and multi-robot transfer. (a)~Unseen three-scenario mean joint success over training updates. (b)~Zero-shot four-robot performance across six increasing pillar densities ($10.0\to 24.1$ placed pillars, minimum slit gap $0.52\to 0.31$\,m). (c)~Zero-shot transfer from $N=4$ training to $N\in\{4,6,8\}$ across the three benchmark environments and eight-robot dense pillar fields.}
+\label{fig:quant}
+\end{figure*}
+
+\subsection{Four-Robot Navigation}
+\label{sec:main-results}
+
+Table~\ref{tab:main3scenes} reports four-robot performance across \texttt{DenseForest}, \texttt{DoubleBend}, and \texttt{CulDeSacT} ($100$ unseen random seeds per scenario, $300$ episodes total for each learned policy).
+
+\emph{Fixed topology versus online link relaxation:}
+Maintaining all initial links to Leader~$0$ in \emph{Static-Star + 2-D CBF} kept every run safe and connected, reaching $80.0\%$ joint success in \texttt{DenseForest} where isolated pillars could be skirted together, but stalled permanently at the first baffle tip in \texttt{DoubleBend} and \texttt{CulDeSacT} ($0.0\%$ arrival), matching Fig.~\ref{fig:teaser}(a). Allowing naive parent handoffs in \emph{Non-Exclusive RWPC} caused teammates to latch onto mutually dependent relays and reduced mean joint success to $10.0\%$. Enforcing hysteretic root-escort latches and ordered capture/peel margins in \emph{Patched Analytical RWPC + 2-D CBF} solved both structured corridor tasks ($100.0\%$), yet $10.0\%$ of \texttt{DenseForest} layouts stalled in symmetric Y-fork equilibria matching Fig.~\ref{fig:teaser}(c).
+
+\emph{Stateless smooth relaxation and convergence:}
+Both five-head DGCBF policies resolved symmetric Y-fork deadlocks without an online QP filter, completing all $300$ unseen episodes ($100.0\%$ joint success, $100.0\%$ continuous-time safety and root connectivity) with final leader position errors of $2.5$--$6.0$\,mm. As shown in Fig.~\ref{fig:quant}(a), removing the 160-line boolean switching state machine allowed \method{} to reach $100.0\%$ unseen joint success by update~$160$ ($1.31\times 10^7$ environment steps, $12.8$\,min on one GPU) and remain at $100.0\%$ through update~$240$ as $\nu$ doubled to $24$, whereas discrete parent jumps in \rwpc{} produced minor $99.5\%$ transients at $\nu=24$. Fig.~\ref{fig:3scenes} shows how \method{} coordinates multi-hop corner relaying: in \texttt{DoubleBend} ($t=4.5$--$9.8$\,s), as Leader~$0$ turns around both $180^\circ$ baffle tips, direct weights $w(L_0,F_1)$ and $w(L_0,F_3)$ drop smoothly to $0$ while intermediate followers hold the rounded tips, keeping $\max_i h_i^{(5)}(t)\leq -0.64$ throughout.
+
+\subsection{Effect of Obstacle Density and Slit Width}
+\label{sec:stress}
+
+\begin{table}[!t]
+\centering
+\caption{Zero-Shot Four-Robot Evaluation Across Increasing Pillar Density ($64$ Unseen Episodes per Level, Trained at $\leq 13$ Pillars)}
+\label{tab:density}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+Target / Placed & Gap & \multicolumn{4}{c}{\method{}} & \textsc{RWPC} \\
+\cmidrule(lr){3-6}\cmidrule(lr){7-7}
+Pillars (Area) & (m) & Joint & Reach & Safe & LGG-Eq & Joint \\
+\midrule
+$10 / 10.0$ ($4.4\%$) & $0.52$ & $\mathbf{100.0}$ & $100.0$ & $100.0$ & $100.00$ & $98.4$ \\
+$15 / 14.5$ ($6.0\%$) & $0.46$ & $95.3$ & $98.4$ & $96.9$ & $100.00$ & $\mathbf{96.9}$ \\
+$20 / 16.8$ ($6.4\%$) & $0.42$ & $75.0$ & $95.3$ & $79.7$ & $100.00$ & $\mathbf{85.9}$ \\
+$25 / 18.8$ ($6.7\%$) & $0.38$ & $59.4$ & $89.1$ & $67.2$ & $100.00$ & $\mathbf{79.7}$ \\
+$30 / 21.6$ ($6.9\%$) & $0.34$ & $45.3$ & $75.0$ & $54.7$ & $99.72$ & $\mathbf{62.5}$ \\
+$36 / 24.1$ ($7.0\%$) & $0.31$ & $37.5$ & $67.2$ & $40.6$ & $99.83$ & $\mathbf{48.4}$ \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+To separate the theoretical topological guarantee of Theorem~\ref{thm:lgg} from out-of-distribution policy generalization, we evaluated the frozen four-robot policies ($\leq 13$ training pillars, slit gap $\geq 0.52$\,m) across six progressively denser scattered pillar levels ($10\to 36$ target pillars, reducing minimum slit width from $0.52$ to $0.31$\,m, or $1.55$ robot diameters; $64$ episodes per level in Table~\ref{tab:density} and Fig.~\ref{fig:quant}(b)).
+
+First, empirical Gabriel connectivity equivalence ($G_{\mathrm{LGG}}\iff G$) remained at $100.00\%$ from $10.0$ through $18.8$ placed pillars and held at $99.72\%$--$99.83\%$ even at $24.1$ placed pillars ($0.31$\,m slits), confirming that the stateless Gabriel frontend itself preserves global root connectivity under severe clutter. Second, \method{} achieved $100.0\%$ joint success at $10.0$ pillars and $95.3\%$ ($100.0\%$ all-time root connectivity on safe runs) at $14.5$ pillars, but collision failures rose once slit width fell below $0.40$\,m: at $0.31$\,m slits, the shrunk obstacle-free corridor $W_{\mathrm{slit}}-2r_{\mathrm{obs}}=0.31-0.29=0.02$\,m narrows by more than $11\times$ relative to training ($0.23$\,m). At $N=4$, \rwpc{} retained higher narrow-slit safety ($79.7\%$ versus $59.4\%$ joint success at $18.8$ pillars) because an explicit single-parent pointer forces three followers into strict single-file queuing through tight apertures.
+
+\subsection{Scaling to Larger Teams and Dense Clutter}
+\label{sec:scaleup}
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.96\textwidth]{figure/fig_scaleup_n8.png}
+\caption{Zero-shot transfer of the four-robot \method{} policy to $N=8$ robots ($1$ informed leader $L_0$ and $7$ anonymous blind followers $F_1$--$F_7$, without retraining or online QP filters) in \texttt{DenseForest}, \texttt{DoubleBend}, and \texttt{CulDeSacT}.}
+\label{fig:scaleup-n8}
+\end{figure*}
+
+\begin{table}[!t]
+\centering
+\caption{Zero-Shot Transfer to Larger Teams ($48$ Unseen Episodes per Environment, Trained Only at $N=4$)}
+\label{tab:scaleup}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{@{}clcccccc@{}}
+\toprule
+Team & Method & Forest & Bend & CulT & \textbf{Mean} & Safe & LoS \\
+\midrule
+\multirow{2}{*}{$N=4$}
+ & \rwpc{} & $\mathbf{100.0}$ & $\mathbf{100.0}$ & $\mathbf{100.0}$ & $\mathbf{100.0}$ & $100.0$ & $100.0$ \\
+ & \textbf{\method{}} & $95.8$ & $\mathbf{100.0}$ & $\mathbf{100.0}$ & $98.6$ & $99.3$ & $99.3$ \\
+\midrule
+\multirow{2}{*}{$N=6$}
+ & \rwpc{} & $\mathbf{97.9}$ & $45.8$ & $72.9$ & $72.2$ & $80.6$ & $81.3$ \\
+ & \textbf{\method{}} & $93.8$ & $\mathbf{93.8}$ & $\mathbf{100.0}$ & $\mathbf{95.8}$ & $\mathbf{98.6}$ & $\mathbf{97.2}$ \\
+\midrule
+\multirow{2}{*}{$N=8$}
+ & \rwpc{} & $70.8$ & $2.1$ & $4.2$ & $25.7$ & $70.8$ & $35.4$ \\
+ & \textbf{\method{}} & $\mathbf{97.9}$ & $\mathbf{87.5}$ & $\mathbf{70.8}$ & $\mathbf{85.4}$ & $\mathbf{98.6}$ & $\mathbf{86.1}$ \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\begin{table}[!t]
+\centering
+\caption{Zero-Shot Team Size $\times$ Dense Pillar Matrix ($32$ Unseen Episodes per Cell, Joint / Safe \%)}
+\label{tab:dense-matrix}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{@{}clccc@{}}
+\toprule
+Team & Method & 14 Pillars ($0.46$\,m) & 20 Pillars ($0.40$\,m) & 26 Pillars ($0.36$\,m) \\
+\midrule
+\multirow{2}{*}{$N=4$}
+ & \rwpc{} & $\mathbf{93.8} / 93.8$ & $\mathbf{93.8} / 93.8$ & $\mathbf{90.6} / 90.6$ \\
+ & \textbf{\method{}} & $78.1 / 87.5$ & $62.5 / 71.9$ & $59.4 / 65.6$ \\
+\midrule
+\multirow{2}{*}{$N=6$}
+ & \rwpc{} & $78.1 / \mathbf{87.5}$ & $56.2 / 68.8$ & $59.4 / 65.6$ \\
+ & \textbf{\method{}} & $\mathbf{81.2} / 84.4$ & $\mathbf{71.9} / \mathbf{81.2}$ & $\mathbf{62.5} / \mathbf{75.0}$ \\
+\midrule
+\multirow{2}{*}{$N=8$}
+ & \rwpc{} & $62.5 / 75.0$ & $25.0 / 53.1$ & $12.5 / 37.5$ \\
+ & \textbf{\method{}} & $\mathbf{87.5} / \mathbf{96.9}$ & $\mathbf{53.1} / \mathbf{81.2}$ & $\mathbf{56.2} / \mathbf{78.1}$ \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.92\textwidth]{figure/fig_dense_scaleup_3x3.png}
+\caption{Zero-shot evaluation of $N\in\{4,6,8\}$ teams across denser scattered pillar fields ($14$, $20$, and $26$ target pillars). Top: representative eight-robot trajectories of \method{}. Bottom: structural crossover from four-robot single-file queuing to six- and eight-robot Gabriel mesh splitting.}
+\label{fig:dense-3x3}
+\end{figure*}
+
+Finally, we deployed the frozen $N=4$ policies zero-shot on teams of $N=6$ ($1$ leader and $5$ blind followers) and $N=8$ ($1$ leader and $7$ blind followers), first across the three benchmark environments ($48$ episodes per environment in Table~\ref{tab:scaleup} and Fig.~\ref{fig:scaleup-n8}) and then across a $3\times 3$ team-size by dense-pillar matrix ($32$ episodes per cell in Table~\ref{tab:dense-matrix} and Fig.~\ref{fig:dense-3x3}).
+
+\emph{Multi-bend corner queuing:}
+In Table~\ref{tab:scaleup}, \rwpc{} degraded sharply in structured corridors as team size doubled, falling to $45.8\%$ at $N=6$ and $2.1\%$ at $N=8$ in \texttt{DoubleBend} and $4.2\%$ at $N=8$ in \texttt{CulDeSacT} ($25.7\%$ three-scenario mean). Consistent with Fig.~\ref{fig:teaser}(b), leaf-only parent peeling forces five to seven followers into a single directed chain; upstream bridge robots cannot release their parent links while trailing children remain attached, congesting the corner throat until trailing robots collide or block sightlines. Without parent latches, \method{} achieved $95.8\%$ mean joint success at $N=6$ ($100.0\%$ in \texttt{CulDeSacT}, $93.8\%$ in \texttt{DoubleBend}) and $85.4\%$ mean joint success with $98.6\%$ collision-free execution at $N=8$, outperforming \rwpc{} by $59.7$ percentage points.
+
+\emph{Crossover in dense scattered clutter:}
+Table~\ref{tab:dense-matrix} and Fig.~\ref{fig:quant}(c) reveal a clear crossover between single-parent chains and smooth Gabriel subgraphs. Although single-parent queuing favored $N=4$ in narrow gaps, \method{} outperformed \rwpc{} across every pillar density at both $N=6$ and $N=8$, reaching $87.5\%$ versus $62.5\%$ joint success at $14$ pillars and $56.2\%$ versus $12.5\%$ ($+43.7$ percentage points, with $78.1\%$ versus $37.5\%$ collision-free safety) at $N=8$ in $26$-pillar clutter. As visible in Fig.~\ref{fig:dense-3x3}, stateless Gabriel weights allow seven blind followers to split into parallel two- and three-hop sub-chains around adjacent pillars and merge downstream without topological locking.
+
+% =============================================================================
+% VI. CONCLUSION
+% =============================================================================
+\section{Conclusion}
+\label{sec:conclusion}
+
+We presented \method{}, a decentralized navigation method for heterogeneous multi-robot teams in which a single goal-informed leader guides communication-free, compass-free blind followers under global LoS connectivity constraints. Each robot estimates relative neighbor velocities in its rotating body frame, extracts dual-side LiDAR link clearances, and assigns a stateless smooth Gabriel weight to each visible sightline. Ordering links by distance-occlusion stress shows that the locally weighted subgraph preserves the exact connected components of the physical LoS graph without discrete parent pointers or hysteresis timers. Decoupled leader and follower local graph policies trained with a five-head root-bottleneck DGCBF critic execute onboard in constant per-robot time without online QP filters.
+
+Across 300 unseen four-robot episodes in dense forests, double-hairpin corridors, and blind T-junctions, \method{} achieved $100.0\%$ collision-free continuous-time root-LoS arrival within 160 training updates. In zero-shot transfer to six- and eight-robot teams, \method{} reached $95.8\%$ and $85.4\%$ mean joint success, outperforming hysteretic directed-tree switching by $23.6$ and $59.7$ percentage points in benchmark environments and by up to $43.7$ percentage points in eight-robot dense pillar clutter while preserving $99.72\%$--$100.00\%$ Gabriel connectivity equivalence. Future work will incorporate narrow-slit curriculum randomization below $0.35$\,m and validate onboard visual-LiDAR deployment on physical differential-drive robots.
+
+% =============================================================================
+% REFERENCES
+% =============================================================================
+\input{references}
+
+\end{document}
