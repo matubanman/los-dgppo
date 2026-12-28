@@ -1,0 +1,17 @@
+﻿scenario,category,id,shape,center_x_m,center_y_m,size_spec_m,x_range_or_start_m,y_range_or_goal_m,notes
+Both_Scenarios_Unified_Frame,Boundary,Mocap_Arena,Rectangle_Frame,+0.00,+0.00,3.94 x 3.26,"[-1.97, +1.97]","[-1.63, +1.63]",两项场景共用完全一致的动捕坐标系，无需旋转场地
+Scenario_1_Five_Barrel_Morph_r020,Obstacle,P1,Cylinder,-0.78,+1.16,diameter=0.30 (r=0.15),"[-0.93, -0.63]","[+1.01, +1.31]",左上导流圆桶
+Scenario_1_Five_Barrel_Morph_r020,Obstacle,P2,Cylinder,-0.10,-1.34,diameter=0.30 (r=0.15),"[-0.25, +0.05]","[-1.49, -1.19]",下侧封边圆桶
+Scenario_1_Five_Barrel_Morph_r020,Obstacle,P3,Cylinder,+0.02,+0.57,diameter=0.30 (r=0.15),"[-0.13, +0.17]","[+0.42, +0.72]",中央1.05m窄门上柱
+Scenario_1_Five_Barrel_Morph_r020,Obstacle,P4,Cylinder,+0.10,+1.20,diameter=0.30 (r=0.15),"[-0.05, +0.25]","[+1.05, +1.35]",上侧封边圆桶（与P3净距0.33m < 车径0.40m，封死上方旁路）
+Scenario_1_Five_Barrel_Morph_r020,Obstacle,P5,Cylinder,+0.18,-0.77,diameter=0.30 (r=0.15),"[+0.03, +0.33]","[-0.92, -0.62]",中央1.05m窄门下柱（迫使2.26m外宽四车压缩变阵穿行）
+Scenario_1_Five_Barrel_Morph_r020,Robot,R1,Wheeled_Robot_r020,-1.46,-0.93,"diameter=0.40 (r=0.20), v_max<=0.15m/s","start=(-1.46, -0.93)","goal=(+1.46, -0.93)","Tree chain: R1-R2-R3-R4; S=4.0, Rc=1.76m, Rs=2.00m"
+Scenario_1_Five_Barrel_Morph_r020,Robot,R2,Wheeled_Robot_r020,-1.46,-0.31,"diameter=0.40 (r=0.20), v_max<=0.15m/s","start=(-1.46, -0.31)","goal=(+1.46, -0.31)","Tree chain: R1-R2-R3-R4; S=4.0, Rc=1.76m, Rs=2.00m"
+Scenario_1_Five_Barrel_Morph_r020,Robot,R3,Wheeled_Robot_r020,-1.46,+0.31,"diameter=0.40 (r=0.20), v_max<=0.15m/s","start=(-1.46, +0.31)","goal=(+1.46, +0.31)","Tree chain: R1-R2-R3-R4; S=4.0, Rc=1.76m, Rs=2.00m"
+Scenario_1_Five_Barrel_Morph_r020,Robot,R4,Wheeled_Robot_r020,-1.46,+0.93,"diameter=0.40 (r=0.20), v_max<=0.15m/s","start=(-1.46, +0.93)","goal=(+1.46, +0.93)","Tree chain: R1-R2-R3-R4; S=4.0, Rc=1.76m, Rs=2.00m"
+Scenario_2_Double_Baffle_Relay_r020,Obstacle,Baffle_1,Rectangle_Wall,-0.62,-0.88,1.50 x 0.18,"[-0.71, -0.53]","[-1.63, -0.13]",贴下边界竖置隔墙，上方留1.76m左弯口
+Scenario_2_Double_Baffle_Relay_r020,Obstacle,Baffle_2,Rectangle_Wall,+0.62,+0.88,1.50 x 0.18,"[+0.53, +0.71]","[+0.13, +1.63]",贴上边界竖置隔墙，下方留1.76m右弯口（两隔墙中间水平通道净宽1.06m）
+Scenario_2_Double_Baffle_Relay_r020,Robot,R1,Wheeled_Robot_r020,-1.06,+0.96,"diameter=0.40 (r=0.20), v_max<=0.15m/s","start=(-1.06, +0.96)","goal=(+1.46, +0.56)","无交叉顺次中继拓扑；Tree chain: R1-R2-R3-R4; S=4.0, Rc=1.76m, v_max<=0.15m/s"
+Scenario_2_Double_Baffle_Relay_r020,Robot,R2,Wheeled_Robot_r020,-1.46,+0.72,"diameter=0.40 (r=0.20), v_max<=0.15m/s","start=(-1.46, +0.72)","goal=(+1.46, -0.08)","无交叉顺次中继拓扑；Tree chain: R1-R2-R3-R4; S=4.0, Rc=1.76m, v_max<=0.15m/s"
+Scenario_2_Double_Baffle_Relay_r020,Robot,R3,Wheeled_Robot_r020,-1.46,+0.08,"diameter=0.40 (r=0.20), v_max<=0.15m/s","start=(-1.46, +0.08)","goal=(+1.46, -0.72)","无交叉顺次中继拓扑；Tree chain: R1-R2-R3-R4; S=4.0, Rc=1.76m, v_max<=0.15m/s"
+Scenario_2_Double_Baffle_Relay_r020,Robot,R4,Wheeled_Robot_r020,-1.46,-0.56,"diameter=0.40 (r=0.20), v_max<=0.15m/s","start=(-1.46, -0.56)","goal=(+1.06, -0.96)","无交叉顺次中继拓扑；Tree chain: R1-R2-R3-R4; S=4.0, Rc=1.76m, v_max<=0.15m/s"

@@ -6,9 +6,9 @@
 
 LoS-DGPPO 仅凭机载 **32 线二维激光雷达** 与每步 **16 字节一跳邻居相对状态**（无需共享可见多边形，也无需在线估计全图拉普拉斯代数连通度），即可在避障、机间避碰的同时，全程 100% 保持预设指定生成树上的全部成对视距（LoS）链路不断开、不受遮挡。
 
-| 训练前 vs 训练后 (`RandomClutter`) | 零样本混合障碍泛化 | 零样本密集方阵扩展 (`N = 16`) | 差速实物场地闭环 (`r = 0.15 m`, `v ≤ 0.20 m/s`) |
+| 训练前 vs 训练后 (`RandomClutter`) | 零样本混合障碍泛化 | 零样本密集方阵扩展 (`N = 16`) | 差速实物场地闭环 (`r = 0.20 m`, `v ≤ 0.15 m/s`) |
 | :---: | :---: | :---: | :---: |
-| ![Random Clutter](assets/random_clutter_before_vs_after.gif) | ![Dense Scattered](assets/dense_scattered_demo.gif) | ![Scale-Up N=16](assets/scaleup_n16_zeroshot.gif) | ![Hardware Closed-Loop](assets/hardware_r015m_slow_demo.gif) |
+| ![Random Clutter](assets/random_clutter_before_vs_after.gif) | ![Dense Scattered](assets/dense_scattered_demo.gif) | ![Scale-Up N=16](assets/scaleup_n16_zeroshot.gif) | ![Hardware Closed-Loop](assets/hardware_r020m_v015_demo.gif) |
 
 ---
 
@@ -86,13 +86,13 @@ python verify_theory_and_env.py
 ### E. 四机差速实物场地闭环仿真与自定义车径/车速测试（论文 Section V-B & Fig. 9）
 在 `3.94 m × 3.26 m` 光学动捕场地中运行 50 Hz 连续物理差速非完整运动学闭环（五桶窄缝变阵穿行 + S 型双隔板走廊盲角中继）。通过空间缩放 `S = r_real / 0.05` 与速度系数 `k_v`，**无需重新训练**即可适配不同底盘碰撞半径与期望车速：
 ```bash
-# 默认实车稳妥配置：碰撞半径 r = 0.15 m（车径 30 cm），合线速度 <= 0.20 m/s，角速度 <= 1.80 rad/s
+# 默认实车稳妥配置：碰撞半径 r = 0.20 m（车径 40 cm），合速度严格 <= 0.15 m/s，角速度 <= 1.35 rad/s
 python -m tii_reproduction.simulate_hardware_closedloop
 
 # 自定义您实测的车体碰撞半径与最大轮速：
-python -m tii_reproduction.simulate_hardware_closedloop --robot-radius 0.15 --max-wheel-speed 0.18
+python -m tii_reproduction.simulate_hardware_closedloop --robot-radius 0.20 --max-wheel-speed 0.15
 ```
-`r = 0.10 m` 与 `r = 0.15 m`（慢速平稳版）的场地平面布置图、障碍物与起终点精确坐标 CSV、差速闭环轨迹 CSV 已完整内置于 `tii_reproduction/reference_results/hardware_r010m/` 与 `tii_reproduction/reference_results/hardware_r015m_slow/`。
+`r = 0.10 m`、`r = 0.15 m` 与 `r = 0.20 m`（严格限速 `0.15 m/s` 版）的场地平面布置图、障碍物与起终点精确坐标 CSV、差速闭环轨迹 CSV 已完整内置于 `tii_reproduction/reference_results/`。
 
 ### F. 三维 ROS/Gazebo 与 Realm 全栈系统对比（论文 Table IV & Fig. 8）
 `ros_gazebo_benchmark/` 包含 ROS Noetic + Gazebo 四台 Pioneer 3-AT 闭环对比控制器（`gazebo_bench_controller.py`）、纯 CPU 亚毫秒级 JAX 推理子进程（`los_dgppo_jax_worker.py`，默认自动加载 `pretrained/los_dgppo_n4_s0`）及任务配置（`tasks_tii_aligned.yaml`）。

@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Portable closed-loop simulator & floorplan/CSV/GIF exporter for physical differential-drive
-robots (`r = 0.15 m` / Ø30 cm, slow speed <= 0.20 m/s, 50 Hz continuous nonholonomic physics
-+ 10 Hz frozen LoS-DGPPO policy) inside a 3.94 m x 3.26 m motion-capture arena.
+robots (`r = 0.20 m` / Ø40 cm, strict speed <= 0.15 m/s, 50 Hz continuous nonholonomic physics
++ 10 Hz frozen LoS-DGPPO policy) inside a unified 3.94 m x 3.26 m motion-capture arena.
 
 Usage:
   python -m tii_reproduction.simulate_hardware_closedloop
-  python -m tii_reproduction.simulate_hardware_closedloop --no-gif --out-dir results/hardware_r015m_slow
+  python -m tii_reproduction.simulate_hardware_closedloop --out-dir results/hardware_r020m_v015
 """
 from __future__ import annotations
 
@@ -39,21 +39,21 @@ from los_dgppo.env.los_lidar_env import EnvState
 
 ROBOT_COLORS = ["#1f77b4", "#ff7f0e", "#2ca02c", "#d62728"]
 
-S1_ARENA = (3.94, 3.26)
+ARENA_WH = (3.94, 3.26)
 S1_BARRELS = np.array([
-    [-0.75,  1.15],
-    [-0.12, -1.34],
-    [ 0.04,  0.46],
-    [ 0.10,  1.05],
-    [ 0.20, -0.69],
+    [-0.78,  1.16],
+    [-0.10, -1.34],
+    [ 0.02,  0.57],
+    [ 0.10,  1.20],
+    [ 0.18, -0.77],
 ], dtype=np.float32)
-S1_STARTS = np.array([[-1.52, -0.81], [-1.52, -0.27], [-1.52, 0.27], [-1.52, 0.81]], dtype=np.float32)
-S1_GOALS  = np.array([[ 1.48, -0.81], [ 1.48, -0.27], [ 1.48, 0.27], [ 1.48, 0.81]], dtype=np.float32)
+S1_STARTS = np.array([[-1.46, -0.93], [-1.46, -0.31], [-1.46, 0.31], [-1.46, 0.93]], dtype=np.float32)
+S1_GOALS  = np.array([[ 1.46, -0.93], [ 1.46, -0.31], [ 1.46, 0.31], [ 1.46, 0.93]], dtype=np.float32)
 
-S2_ARENA = (3.26, 3.94)
-S2_CFG = (0.20, 0.15, -0.15, -0.60, 0.60, 1.63)
-S2_STARTS = np.array([[-0.96, -1.44], [-0.46, -1.44], [ 0.04, -1.44], [ 0.54, -1.44]], dtype=np.float32)
-S2_GOALS  = np.array([[-0.54,  1.44], [-0.04,  1.44], [ 0.46,  1.44], [ 0.96,  1.44]], dtype=np.float32)
+S2_RECTS_XY = np.array([[-0.62, -0.88], [0.62, 0.88]], dtype=np.float32)
+S2_RECTS_WH = np.array([[0.18, 1.50], [0.18, 1.50]], dtype=np.float32)
+S2_STARTS = np.array([[-1.06,  0.96], [-1.46,  0.72], [-1.46,  0.08], [-1.46, -0.56]], dtype=np.float32)
+S2_GOALS  = np.array([[ 1.46,  0.56], [ 1.46, -0.08], [ 1.46, -0.72], [ 1.06, -0.96]], dtype=np.float32)
 
 
 def resolve_default_ckpt() -> Path:
@@ -268,12 +268,12 @@ def save_csv(path: Path, tel: dict, r_robot: float):
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--run", type=Path, default=resolve_default_ckpt())
-    p.add_argument("--robot-radius", type=float, default=0.15, help="physical robot collision radius in meters (default: 0.15)")
-    p.add_argument("--max-axis-speed", type=float, default=0.15, help="nominal per-axis speed limit in m/s (default: 0.15)")
-    p.add_argument("--max-wheel-speed", type=float, default=0.20, help="wheel linear speed cap in m/s (default: 0.20)")
-    p.add_argument("--max-omega", type=float, default=1.80, help="wheel angular rate cap in rad/s (default: 1.80)")
-    p.add_argument("--lookahead", type=float, default=0.10, help="look-ahead distance l in meters (default: 0.10)")
-    p.add_argument("--out-dir", type=Path, default=REPO_ROOT / "results" / "hardware_r015m_slow")
+    p.add_argument("--robot-radius", type=float, default=0.20, help="physical robot collision radius in meters (default: 0.20)")
+    p.add_argument("--max-axis-speed", type=float, default=0.11, help="nominal per-axis speed limit in m/s (default: 0.11)")
+    p.add_argument("--max-wheel-speed", type=float, default=0.15, help="strict wheel linear speed cap in m/s (default: 0.15)")
+    p.add_argument("--max-omega", type=float, default=1.35, help="wheel angular rate cap in rad/s (default: 1.35)")
+    p.add_argument("--lookahead", type=float, default=0.12, help="look-ahead distance l in meters (default: 0.12)")
+    p.add_argument("--out-dir", type=Path, default=REPO_ROOT / "results" / "hardware_r020m_v015")
     args = p.parse_args()
 
     args.out_dir.mkdir(parents=True, exist_ok=True)
@@ -284,18 +284,15 @@ def main():
     for i in range(3):
         tree[i, i + 1] = tree[i + 1, i] = True
 
-    sc1 = make_arena_scene_sim(scale_s, S1_ARENA[0], S1_ARENA[1], S1_BARRELS, 0.15, np.zeros((0, 2)), np.zeros((0, 2)))
-    bh, x1, x2, y1, y2, xw = S2_CFG
-    rc2 = np.array([[(-xw + x1) / 2, y1], [(x2 + xw) / 2, y2]], dtype=np.float32)
-    rw2 = np.array([[x1 + xw, bh], [xw - x2, bh]], dtype=np.float32)
-    sc2 = make_arena_scene_sim(scale_s, S2_ARENA[0], S2_ARENA[1], np.zeros((0, 2)), 0.15, rc2, rw2)
+    sc1 = make_arena_scene_sim(scale_s, ARENA_WH[0], ARENA_WH[1], S1_BARRELS, 0.15, np.zeros((0, 2)), np.zeros((0, 2)))
+    sc2 = make_arena_scene_sim(scale_s, ARENA_WH[0], ARENA_WH[1], np.zeros((0, 2)), 0.15, S2_RECTS_XY, S2_RECTS_WH)
 
     t1 = run_rollout(env, algo, params, sc1, S1_STARTS, S1_GOALS, tree,
                      args.robot_radius, args.max_axis_speed, args.max_wheel_speed,
-                     args.max_omega, args.lookahead, 32.0, diffdrive=True, psi0=0.0)
+                     args.max_omega, args.lookahead, 46.0, diffdrive=True, psi0=0.0)
     t2 = run_rollout(env, algo, params, sc2, S2_STARTS, S2_GOALS, tree,
                      args.robot_radius, args.max_axis_speed, args.max_wheel_speed,
-                     args.max_omega, args.lookahead, 48.0, diffdrive=True, psi0=float(np.pi / 2))
+                     args.max_omega, args.lookahead, 48.0, diffdrive=True, psi0=0.0)
 
     save_csv(args.out_dir / "scenario1_diffdrive_trajectory.csv", t1, args.robot_radius)
     save_csv(args.out_dir / "scenario2_diffdrive_trajectory.csv", t2, args.robot_radius)

@@ -14,9 +14,9 @@ LoS-DGPPO is a decentralized local-graph navigation policy that preserves a pre-
 
 ## Visual Overview
 
-| Untrained vs. Trained (`RandomClutter`) | Zero-Shot Mixed Blocks | Zero-Shot Scale-Up (`N = 16`) | Diff-Drive Physical Arena (`r = 0.15 m`, `v ≤ 0.20 m/s`) |
+| Untrained vs. Trained (`RandomClutter`) | Zero-Shot Mixed Blocks | Zero-Shot Scale-Up (`N = 16`) | Diff-Drive Physical Arena (`r = 0.20 m`, `v ≤ 0.15 m/s`) |
 | :---: | :---: | :---: | :---: |
-| ![Random Clutter](assets/random_clutter_before_vs_after.gif) | ![Dense Scattered](assets/dense_scattered_demo.gif) | ![Scale-Up N=16](assets/scaleup_n16_zeroshot.gif) | ![Hardware Closed-Loop](assets/hardware_r015m_slow_demo.gif) |
+| ![Random Clutter](assets/random_clutter_before_vs_after.gif) | ![Dense Scattered](assets/dense_scattered_demo.gif) | ![Scale-Up N=16](assets/scaleup_n16_zeroshot.gif) | ![Hardware Closed-Loop](assets/hardware_r020m_v015_demo.gif) |
 
 ---
 
@@ -106,13 +106,13 @@ python verify_theory_and_env.py
 Simulates 4 nonholonomic differential-drive robots (50 Hz continuous physical collision & LoS verification + 10 Hz policy with look-ahead feedback linearization) inside the `3.94 m × 3.26 m` motion-capture arena on both the **5-barrel narrow-slit morphing** and **S-shaped overlapping double-baffle relay** tasks. Supports arbitrary robot collision radius (`S = r_real / 0.05`) and speed scaling without retraining:
 
 ```bash
-# Default lab setup: r = 0.15 m (Ø30 cm chassis), slow speed <= 0.20 m/s, omega <= 1.80 rad/s
+# Default lab setup: r = 0.20 m (Ø40 cm chassis), strict speed <= 0.15 m/s, omega <= 1.35 rad/s
 python -m tii_reproduction.simulate_hardware_closedloop
 
 # Customize physical collision radius and wheel speed cap for your chassis:
-python -m tii_reproduction.simulate_hardware_closedloop --robot-radius 0.15 --max-wheel-speed 0.18
+python -m tii_reproduction.simulate_hardware_closedloop --robot-radius 0.20 --max-wheel-speed 0.15
 ```
-Pre-verified arena blueprints, obstacle/start/goal coordinate tables, and closed-loop CSV trajectories for both `r = 0.10 m` and `r = 0.15 m` (slow-speed) are archived in `tii_reproduction/reference_results/hardware_r010m/` and `tii_reproduction/reference_results/hardware_r015m_slow/`.
+Pre-verified arena blueprints, obstacle/start/goal coordinate tables, and closed-loop CSV trajectories for `r = 0.10 m`, `r = 0.15 m`, and `r = 0.20 m` (`v <= 0.15 m/s`) are archived in `tii_reproduction/reference_results/`.
 
 ### 6. 3-D ROS/Gazebo Full-Stack Comparison (Section V-A4, Table IV & Fig. 8)
 
