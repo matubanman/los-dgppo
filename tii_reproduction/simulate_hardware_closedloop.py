@@ -50,10 +50,10 @@ S1_BARRELS = np.array([
 S1_STARTS = np.array([[-1.46, -0.93], [-1.46, -0.31], [-1.46, 0.31], [-1.46, 0.93]], dtype=np.float32)
 S1_GOALS  = np.array([[ 1.46, -0.93], [ 1.46, -0.31], [ 1.46, 0.31], [ 1.46, 0.93]], dtype=np.float32)
 
-S2_RECTS_XY = np.array([[-0.62, -0.88], [0.62, 0.88]], dtype=np.float32)
-S2_RECTS_WH = np.array([[0.18, 1.50], [0.18, 1.50]], dtype=np.float32)
-S2_STARTS = np.array([[-1.06,  0.96], [-1.46,  0.72], [-1.46,  0.08], [-1.46, -0.56]], dtype=np.float32)
-S2_GOALS  = np.array([[ 1.46,  0.56], [ 1.46, -0.08], [ 1.46, -0.72], [ 1.06, -0.96]], dtype=np.float32)
+S2_RECTS_XY = np.array([[-0.65, -0.905], [0.65, 0.905]], dtype=np.float32)
+S2_RECTS_WH = np.array([[0.18, 1.45], [0.18, 1.45]], dtype=np.float32)
+S2_STARTS = np.array([[-1.46,  0.93], [-1.46,  0.31], [-1.46, -0.31], [-1.46, -0.93]], dtype=np.float32)
+S2_GOALS  = np.array([[ 1.46,  0.31], [ 1.46,  0.93], [ 1.46, -0.31], [ 1.46, -0.93]], dtype=np.float32)
 
 
 def resolve_default_ckpt() -> Path:
@@ -292,7 +292,7 @@ def main():
                      args.max_omega, args.lookahead, 46.0, diffdrive=True, psi0=0.0)
     t2 = run_rollout(env, algo, params, sc2, S2_STARTS, S2_GOALS, tree,
                      args.robot_radius, args.max_axis_speed, args.max_wheel_speed,
-                     args.max_omega, args.lookahead, 48.0, diffdrive=True, psi0=0.0)
+                     args.max_omega, args.lookahead, 50.0, diffdrive=True, psi0=0.0)
 
     save_csv(args.out_dir / "scenario1_diffdrive_trajectory.csv", t1, args.robot_radius)
     save_csv(args.out_dir / "scenario2_diffdrive_trajectory.csv", t2, args.robot_radius)
