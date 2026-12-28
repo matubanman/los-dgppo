@@ -1,5 +1,5 @@
 ﻿scenario_id,kinematics_mode,robot_collision_radius_m,robot_diameter_m,spatial_scale_S,duration_s,collision_steps,safety_rate_pct,designated_los_pct,min_inter_robot_center_dist_m,min_inter_robot_surface_clr_m,min_obstacle_surface_clr_m,max_tree_link_len_m,comm_range_limit_Rc_m,min_tree_los_clr_m,max_speed_mps,max_omega_cmd_radps,first_all_within_goal_zone_s,final_goal_err_mean_m,final_goal_err_max_m
 Scenario_1_Five_Barrel_Morph_r020,DiffDrive_50Hz_ClosedLoop,0.2,0.4,4.0,46.0,0,100.0,100.0,0.4322,0.0322,0.0691,0.9595,1.76,0.1512,0.1485,1.0505,42.6,0.1082,0.1618
 Scenario_1_Five_Barrel_Morph_r020,Planar_10Hz_ClosedLoop,0.2,0.4,4.0,46.0,0,100.0,100.0,0.4363,0.0363,0.0764,0.9328,1.76,0.1878,0.15,0.4803,38.9,0.1017,0.1847
-Scenario_2_Double_Baffle_Relay_r020,DiffDrive_50Hz_ClosedLoop,0.2,0.4,4.0,50.0,0,100.0,100.0,0.5269,0.1269,0.083,1.2564,1.76,0.1912,0.1499,1.0366,42.8,0.1187,0.215
-Scenario_2_Double_Baffle_Relay_r020,Planar_10Hz_ClosedLoop,0.2,0.4,4.0,50.0,0,100.0,100.0,0.505,0.105,0.0687,1.2672,1.76,0.1835,0.15,0.6182,42.1,0.0998,0.2303
+Scenario_2_Double_Baffle_Relay_r020,DiffDrive_50Hz_ClosedLoop,0.2,0.4,4.0,54.0,0,100.0,100.0,0.5322,0.1322,0.0802,0.9875,1.76,0.1899,0.15,1.036,50.0,0.0971,0.1373
+Scenario_2_Double_Baffle_Relay_r020,Planar_10Hz_ClosedLoop,0.2,0.4,4.0,54.0,0,100.0,100.0,0.4993,0.0993,0.0308,0.9123,1.76,0.1874,0.15,0.6291,46.3,0.0747,0.1576
